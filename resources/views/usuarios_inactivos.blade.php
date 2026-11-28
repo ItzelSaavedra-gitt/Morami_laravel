@@ -17,6 +17,7 @@
   <link rel="stylesheet" href="{{ asset('plugins/bs-stepper/css/bs-stepper.min.css') }}">
   <link rel="stylesheet" href="{{ asset('plugins/dropzone/min/dropzone.min.css') }}">
   <link rel="stylesheet" href="{{ asset('dist/css/adminlte.min.css') }}">
+  <link rel="stylesheet" href="{{ asset('plugins/sweetalert2/sweetalert2.min.css') }}">
   <style>
     /* ===== Diseño de la pantalla de usuarios ===== */
     :root {
@@ -180,19 +181,69 @@
     .gm-tab.active { background: var(--gm-blue-soft); color: var(--gm-blue); }
     .gm-tab.active span { background: #fff; }
 
-    /* Barra superior: botones de acción a la izquierda */
-    .gm-topbar {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: flex-start;
-      gap: 10px 16px;
-      margin-bottom: 16px;
+    /* Título de la página (arriba de la tarjeta) */
+    .gm-topbar { margin-bottom: 14px; }
+    .gm-page-title {
+      margin: 0;
+      font-size: 1.6rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      color: var(--gm-ink);
     }
+    .gm-page-title i { margin-right: 10px; color: var(--gm-blue); }
+
+    /* Botones dentro de la tarjeta, a la altura del buscador */
     .gm-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-    .gm-topbar .btn { border-radius: 8px; font-weight: 600; padding: 8px 18px; }
+    .gm-actions .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 38px;
+      padding: 0 16px;
+      border-radius: 8px;
+      font-weight: 600;
+    }
     .gm-btn-primary { background: var(--gm-blue); border-color: var(--gm-blue); color: #fff; }
     .gm-btn-primary:hover { background: var(--gm-blue-dark); border-color: var(--gm-blue-dark); color: #fff; }
+
+    /* ===== Mensaje de confirmación (SweetAlert2) ===== */
+    .swal2-popup.gm-swal-popup {
+      width: 27em;
+      padding: 30px 28px 26px;
+      border-radius: 14px;
+      box-shadow: 0 24px 60px rgba(15, 23, 42, 0.28);
+      font-family: 'Source Sans Pro', sans-serif;
+    }
+    .swal2-popup .swal2-icon.gm-swal-icon {
+      width: 68px;
+      height: 68px;
+      margin: 0 auto 10px;
+      border: 0;
+      border-radius: 50%;
+      background: #fdecea;
+      color: #b42318;
+    }
+    .swal2-popup .swal2-icon.gm-swal-icon-ok { background: #e6f4ea; color: #15803d; }
+    .swal2-popup .swal2-icon.gm-swal-icon .swal2-icon-content { font-size: 1.7rem; }
+    .gm-swal-title { padding: 0; font-size: 1.4rem; font-weight: 700; color: #1e293b; }
+    .gm-swal-text { margin: 10px 0 0; font-size: 1rem; line-height: 1.55; color: #64748b; }
+    .gm-swal-text strong { color: #1e293b; }
+    .gm-swal-actions { margin-top: 24px; gap: 10px; }
+    .gm-swal-btn {
+      padding: 10px 24px;
+      border: 1px solid transparent;
+      border-radius: 8px;
+      font-size: .95rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .gm-swal-btn:focus-visible { outline: 3px solid rgba(6, 54, 167, 0.35); outline-offset: 2px; }
+    .gm-swal-btn-danger { background: #b42318; color: #fff; }
+    .gm-swal-btn-danger:hover { background: #912018; }
+    .gm-swal-btn-ok { background: #15803d; color: #fff; }
+    .gm-swal-btn-ok:hover { background: #116a32; }
+    .gm-swal-btn-cancel { background: #fff; color: #475569; border-color: #cbd5e1; }
+    .gm-swal-btn-cancel:hover { background: #f1f5f9; }
   </style>
 </head>
 
@@ -277,18 +328,18 @@
           <div class="alert alert-danger">{{ session('error') }}</div>
           @endif
 
-          {{-- Barra superior: acciones --}}
+          {{-- Título de la página --}}
           <div class="gm-topbar">
-            <div class="gm-actions">
-              <a href="{{ route('usuarios.index') }}" class="btn btn-outline-secondary">
-                <i class="fas fa-arrow-left"></i> Ver activos
-              </a>
-            </div>
+            <h1 class="gm-page-title"><i class="fas fa-archive"></i>Usuarios inactivos</h1>
           </div>
 
           <div class="card gm-card">
             <div class="card-header gm-card-header">
-              <h1 class="card-title"><i class="fas fa-archive"></i>Usuarios inactivos</h1>
+              <div class="gm-actions">
+                <a href="{{ route('usuarios.index') }}" class="btn btn-outline-secondary">
+                  <i class="fas fa-arrow-left"></i> Ver activos
+                </a>
+              </div>
             </div>
 
             <div class="card-body table-responsive p-0">
@@ -322,7 +373,8 @@
                     </td>
                     <td>
                       <form action="{{ route('usuarios.reactivar', $dato->id_usu_pk) }}" method="POST"
-                        class="d-inline form-reactivar">
+                        class="d-inline form-reactivar" data-usuario="{{ $dato->usuario }}"
+                        data-nombre="{{ $dato->nombre }} {{ $dato->apellidoPaterno }}">
                         @csrf
                         @method('PUT')
                         <button type="submit" class="btn btn-sm btn-outline-success gm-btn">
@@ -371,17 +423,35 @@
   <script src="{{ asset('dist/js/demo.js') }}"></script>
   <script src="{{ asset('plugins/sweetalert2/sweetalert2.min.js') }}"></script>
   <script>
-    // Confirmación para reactivar
+    // Escapa texto para mostrarlo dentro del mensaje
+    function gmEsc(t) { var d = document.createElement('div'); d.textContent = t; return d.innerHTML; }
+
+    // Mensaje de confirmación para reactivar
     document.querySelectorAll('.form-reactivar').forEach(function (form) {
       form.addEventListener('submit', function (e) {
         e.preventDefault();
+        var nombre  = form.dataset.nombre || '';
+        var usuario = form.dataset.usuario || '';
+
         Swal.fire({
-          title: '¿Reactivar a este usuario?',
           icon: 'question',
+          iconHtml: '<i class="fas fa-undo"></i>',
+          title: 'Reactivar a este usuario',
+          html: '<strong>' + gmEsc(nombre) + '</strong> (' + gmEsc(usuario) + ') volverá a la lista de usuarios activos y podrá iniciar sesión otra vez.',
           showCancelButton: true,
-          confirmButtonText: 'Sí',
+          confirmButtonText: 'Sí, reactivar',
           cancelButtonText: 'No',
-          reverseButtons: true
+          reverseButtons: true,
+          buttonsStyling: false,
+          customClass: {
+            popup: 'gm-swal-popup',
+            icon: 'gm-swal-icon gm-swal-icon-ok',
+            title: 'gm-swal-title',
+            htmlContainer: 'gm-swal-text',
+            actions: 'gm-swal-actions',
+            confirmButton: 'gm-swal-btn gm-swal-btn-ok',
+            cancelButton: 'gm-swal-btn gm-swal-btn-cancel'
+          }
         }).then(function (r) { if (r.isConfirmed) form.submit(); });
       });
     });

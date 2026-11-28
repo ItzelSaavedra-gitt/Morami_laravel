@@ -17,6 +17,7 @@
   <link rel="stylesheet" href="{{ asset('plugins/bs-stepper/css/bs-stepper.min.css') }}">
   <link rel="stylesheet" href="{{ asset('plugins/dropzone/min/dropzone.min.css') }}">
   <link rel="stylesheet" href="{{ asset('dist/css/adminlte.min.css') }}">
+  <link rel="stylesheet" href="{{ asset('plugins/sweetalert2/sweetalert2.min.css') }}">
   <style>
     /* ===== Diseño de la pantalla de usuarios ===== */
     :root {
@@ -177,19 +178,69 @@
     .gm-tab.active { background: var(--gm-blue-soft); color: var(--gm-blue); }
     .gm-tab.active span { background: #fff; }
 
-    /* Barra superior: botones de acción a la izquierda */
-    .gm-topbar {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: flex-start;
-      gap: 10px 16px;
-      margin-bottom: 16px;
+    /* Título de la página (arriba de la tarjeta) */
+    .gm-topbar { margin-bottom: 14px; }
+    .gm-page-title {
+      margin: 0;
+      font-size: 1.6rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      color: var(--gm-ink);
     }
+    .gm-page-title i { margin-right: 10px; color: var(--gm-blue); }
+
+    /* Botones dentro de la tarjeta, a la altura del buscador */
     .gm-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-    .gm-topbar .btn { border-radius: 8px; font-weight: 600; padding: 8px 18px; }
+    .gm-actions .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 38px;
+      padding: 0 16px;
+      border-radius: 8px;
+      font-weight: 600;
+    }
     .gm-btn-primary { background: var(--gm-blue); border-color: var(--gm-blue); color: #fff; }
     .gm-btn-primary:hover { background: var(--gm-blue-dark); border-color: var(--gm-blue-dark); color: #fff; }
+
+    /* ===== Mensaje de confirmación (SweetAlert2) ===== */
+    .swal2-popup.gm-swal-popup {
+      width: 27em;
+      padding: 30px 28px 26px;
+      border-radius: 14px;
+      box-shadow: 0 24px 60px rgba(15, 23, 42, 0.28);
+      font-family: 'Source Sans Pro', sans-serif;
+    }
+    .swal2-popup .swal2-icon.gm-swal-icon {
+      width: 68px;
+      height: 68px;
+      margin: 0 auto 10px;
+      border: 0;
+      border-radius: 50%;
+      background: #fdecea;
+      color: #b42318;
+    }
+    .swal2-popup .swal2-icon.gm-swal-icon-ok { background: #e6f4ea; color: #15803d; }
+    .swal2-popup .swal2-icon.gm-swal-icon .swal2-icon-content { font-size: 1.7rem; }
+    .gm-swal-title { padding: 0; font-size: 1.4rem; font-weight: 700; color: #1e293b; }
+    .gm-swal-text { margin: 10px 0 0; font-size: 1rem; line-height: 1.55; color: #64748b; }
+    .gm-swal-text strong { color: #1e293b; }
+    .gm-swal-actions { margin-top: 24px; gap: 10px; }
+    .gm-swal-btn {
+      padding: 10px 24px;
+      border: 1px solid transparent;
+      border-radius: 8px;
+      font-size: .95rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .gm-swal-btn:focus-visible { outline: 3px solid rgba(6, 54, 167, 0.35); outline-offset: 2px; }
+    .gm-swal-btn-danger { background: #b42318; color: #fff; }
+    .gm-swal-btn-danger:hover { background: #912018; }
+    .gm-swal-btn-ok { background: #15803d; color: #fff; }
+    .gm-swal-btn-ok:hover { background: #116a32; }
+    .gm-swal-btn-cancel { background: #fff; color: #475569; border-color: #cbd5e1; }
+    .gm-swal-btn-cancel:hover { background: #f1f5f9; }
   </style>
 </head>
 
@@ -285,25 +336,25 @@
           <div class="alert alert-danger">{{ session('error') }}</div>
           @endif
 
-          {{-- Barra superior: acciones --}}
+          {{-- Título de la página --}}
           <div class="gm-topbar">
-            <div class="gm-actions">
-              <a href="{{ route('usuarios.vista') }}" class="btn gm-btn-primary">
-                <i class="fas fa-user-plus"></i> Registrar usuario
-              </a>
-              <a href="{{ route('usuarios.descontinuados') }}" class="btn btn-outline-secondary">
-                <i class="fas fa-archive"></i> Usuarios inactivos
-              </a>
-            </div>
+            <h1 class="gm-page-title"><i class="fas fa-users"></i>Usuarios registrados</h1>
           </div>
 
           <div class="card gm-card">
             <div class="card-header gm-card-header">
-              <h1 class="card-title"><i class="fas fa-users"></i>Usuarios registrados</h1>
+              <div class="gm-actions">
+                <a href="{{ route('usuarios.vista') }}" class="btn gm-btn-primary">
+                  <i class="fas fa-user-plus"></i> Registrar usuario
+                </a>
+                <a href="{{ route('usuarios.descontinuados') }}" class="btn btn-outline-secondary">
+                  <i class="fas fa-archive"></i> Usuarios inactivos
+                </a>
+              </div>
               <form action="{{ route('usuarios.search') }}" method="GET" class="card-tools gm-search">
                 <div class="input-group" style="width: 300px; max-width: 100%;">
-                  <input type="text" name="q" value="{{ $busqueda ?? '' }}"
-                    class="form-control" placeholder="Buscar por nombre o usuario">
+                  <input type="text" id="buscador" name="q" value="{{ $busqueda ?? '' }}"
+                    class="form-control" placeholder="Buscar por nombre o usuario" autocomplete="off">
                   <input type="hidden" name="rol" value="{{ $rolFiltro }}">
                   <div class="input-group-append">
                     <button type="submit" class="btn btn-default"><i class="fas fa-search"></i></button>
@@ -356,7 +407,8 @@
                         <i class="fas fa-edit"></i> Editar
                       </a>
                       <form action="{{ route('usuarios.destroy', $dato->id_usu_pk) }}" method="POST"
-                        class="d-inline form-baja" data-usuario="{{ $dato->usuario }}">
+                        class="d-inline form-baja" data-usuario="{{ $dato->usuario }}"
+                        data-nombre="{{ $dato->nombre }} {{ $dato->apellidoPaterno }}">
                         @csrf
                         @method('DELETE')
                         <button type="submit" class="btn btn-sm btn-outline-danger gm-btn">
@@ -378,11 +430,17 @@
                     </td>
                   </tr>
                   @endforelse
+                  <tr id="sinResultados" style="display: none;">
+                    <td colspan="6" class="text-center text-muted gm-empty">
+                      <i class="fas fa-search"></i>
+                      No hay usuarios que coincidan con tu búsqueda.
+                    </td>
+                  </tr>
                 </tbody>
               </table>
             </div>
 
-            <div class="card-footer gm-card-footer">
+            <div class="card-footer gm-card-footer" id="contadorUsuarios">
               {{ $lista->count() }} {{ $lista->count() == 1 ? 'usuario' : 'usuarios' }} en esta lista
             </div>
           </div>
@@ -410,22 +468,84 @@
   <script src="{{ asset('dist/js/demo.js') }}"></script>
   <script src="{{ asset('plugins/sweetalert2/sweetalert2.min.js') }}"></script>
   <script>
-    // Confirmación para dar de baja
+    // Escapa texto para mostrarlo dentro del mensaje
+    function gmEsc(t) { var d = document.createElement('div'); d.textContent = t; return d.innerHTML; }
+
+    // Mensaje de confirmación para dar de baja
     document.querySelectorAll('.form-baja').forEach(function (form) {
       form.addEventListener('submit', function (e) {
         e.preventDefault();
+        var nombre  = form.dataset.nombre || '';
+        var usuario = form.dataset.usuario || '';
+
         Swal.fire({
-          title: '¿Seguro que quieres dar de baja a este usuario?',
-          text: 'Usuario: ' + form.dataset.usuario,
           icon: 'warning',
+          iconHtml: '<i class="fas fa-user-slash"></i>',
+          title: 'Dar de baja a este usuario',
+          html: '<strong>' + gmEsc(nombre) + '</strong> (' + gmEsc(usuario) + ') ya no podrá iniciar sesión y pasará a <strong>Usuarios inactivos</strong>. Podrás reactivarlo cuando quieras.',
           showCancelButton: true,
-          confirmButtonText: 'Sí',
+          confirmButtonText: 'Sí, dar de baja',
           cancelButtonText: 'No',
-          confirmButtonColor: '#dc3545',
-          reverseButtons: true
+          reverseButtons: true,
+          focusCancel: true,
+          buttonsStyling: false,
+          customClass: {
+            popup: 'gm-swal-popup',
+            icon: 'gm-swal-icon',
+            title: 'gm-swal-title',
+            htmlContainer: 'gm-swal-text',
+            actions: 'gm-swal-actions',
+            confirmButton: 'gm-swal-btn gm-swal-btn-danger',
+            cancelButton: 'gm-swal-btn gm-swal-btn-cancel'
+          }
         }).then(function (r) { if (r.isConfirmed) form.submit(); });
       });
     });
+  </script>
+
+  <script>
+    // Filtro en vivo: muestra solo las filas que coinciden mientras se escribe
+    (function () {
+      var campo     = document.getElementById('buscador');
+      var cuerpo    = document.querySelector('.gm-table tbody');
+      var sinResult = document.getElementById('sinResultados');
+      var contador  = document.getElementById('contadorUsuarios');
+      if (!campo || !cuerpo) return;
+
+      // Pasa a minúsculas y quita acentos: "María" coincide con "maria"
+      function limpiar(t) {
+        return (t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+      }
+
+      // Solo las filas con datos (se excluyen la lista vacía y "sin resultados")
+      var filas = Array.prototype.filter.call(cuerpo.querySelectorAll('tr'), function (tr) {
+        return tr.id !== 'sinResultados' && !tr.querySelector('.gm-empty');
+      });
+
+      function filtrar() {
+        var q = limpiar(campo.value);
+        var visibles = 0;
+
+        filas.forEach(function (tr) {
+          // Se busca solo en nombre, apellidos y usuario (las primeras 4 columnas)
+          var celdas = tr.querySelectorAll('td');
+          var texto = '';
+          for (var i = 0; i < 4 && i < celdas.length; i++) { texto += ' ' + celdas[i].textContent; }
+
+          var coincide = q === '' || limpiar(texto).indexOf(q) !== -1;
+          tr.style.display = coincide ? '' : 'none';
+          if (coincide) visibles++;
+        });
+
+        if (sinResult) sinResult.style.display = (filas.length > 0 && visibles === 0) ? '' : 'none';
+        if (contador && filas.length > 0) {
+          contador.textContent = visibles + (visibles === 1 ? ' usuario' : ' usuarios') + ' en esta lista';
+        }
+      }
+
+      campo.addEventListener('input', filtrar);
+      filtrar(); // Texto del buscador
+    })();
   </script>
 
 </body>

@@ -4,7 +4,6 @@ namespace App\Http\Controllers;
 
 use Exception;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use RecursiveArrayIterator;
@@ -12,6 +11,20 @@ use RecursiveArrayIterator;
 class usuarioController extends Controller
 {
     private $columnas = ['id_usu_pk', 'nombre', 'apellidoPaterno', 'apellidoMaterno', 'usuario', 'contrasenia', 'id_rol'];
+
+    // Mensajes de validación en español (los máximos coinciden con las columnas de la tabla usuarios)
+    private $mensajes = [
+        'nombre.required'           => 'El nombre es obligatorio.',
+        'nombre.max'                => 'El nombre admite máximo 30 caracteres.',
+        'apellido_paterno.required' => 'El apellido paterno es obligatorio.',
+        'apellido_paterno.max'      => 'El apellido paterno admite máximo 30 caracteres.',
+        'apellido_materno.max'      => 'El apellido materno admite máximo 30 caracteres.',
+        'usuario.required'          => 'El nombre de usuario es obligatorio.',
+        'usuario.max'               => 'El nombre de usuario admite máximo 20 caracteres.',
+        'id_rol.required'           => 'Selecciona un rol.',
+        'password.required'         => 'La contraseña es obligatoria.',
+        'password.min'              => 'La contraseña debe tener al menos 4 caracteres.',
+    ];
 
     // Verifica que haya sesión iniciada; si no, manda al login
     private function sinSesion(){
@@ -28,6 +41,7 @@ class usuarioController extends Controller
             $res2Usuario = DB::connection('mysql')
             ->table('usuarios')
             ->select($this->columnas)
+            ->where('estatus', 'Activo')
             ->get();
 
             $titulo="Grupo Morami";
@@ -47,7 +61,7 @@ class usuarioController extends Controller
         $q = trim((string) $request->input('q'));
 
         try {
-            $consulta = DB::connection('mysql')->table('usuarios')->select($this->columnas);
+            $consulta = DB::connection('mysql')->table('usuarios')->select($this->columnas)->where('estatus', 'Activo');
 
             if ($q !== '') {
                 $consulta->where(function ($w) use ($q) {
@@ -83,13 +97,13 @@ class usuarioController extends Controller
         }
 
         $request->validate([
-            'nombre'           => 'required|string|max:100',
-            'apellido_paterno' => 'required|string|max:100',
-            'apellido_materno' => 'nullable|string|max:100',
-            'usuario'          => 'required|string|max:100',
+            'nombre'           => 'required|string|max:30',
+            'apellido_paterno' => 'required|string|max:30',
+            'apellido_materno' => 'nullable|string|max:30',
+            'usuario'          => 'required|string|max:20',
             'id_rol'           => 'required|in:1,2',
             'password'         => 'required|string|min:4|max:100',
-        ]);
+        ], $this->mensajes);
 
         try {
             $existe = DB::connection('mysql')->table('usuarios')
@@ -102,10 +116,11 @@ class usuarioController extends Controller
             DB::connection('mysql')->table('usuarios')->insert([
                 'nombre'          => $request->nombre,
                 'apellidoPaterno' => $request->apellido_paterno,
-                'apellidoMaterno' => $request->apellido_materno ?: null,
+                'apellidoMaterno' => $request->apellido_materno ?? '',
                 'usuario'         => $request->usuario,
-                'id_rol'          => $request->id_rol,
-                'contrasenia'     => Hash::make($request->password),
+                'id_rol'          => 2, // Los usuarios nuevos siempre son Asesor de ventas
+                'contrasenia'     => $request->password, // se guarda tal como se escribe (sin cifrar)
+                'estatus'         => 'Activo', // Los usuarios nuevos entran como activos
             ]);
         }
         catch (\Exception $e) {
@@ -159,13 +174,13 @@ class usuarioController extends Controller
         }
 
         $request->validate([
-            'nombre'           => 'required|string|max:100',
-            'apellido_paterno' => 'required|string|max:100',
-            'apellido_materno' => 'nullable|string|max:100',
-            'usuario'          => 'required|string|max:100',
+            'nombre'           => 'required|string|max:30',
+            'apellido_paterno' => 'required|string|max:30',
+            'apellido_materno' => 'nullable|string|max:30',
+            'usuario'          => 'required|string|max:20',
             'id_rol'           => 'required|in:1,2',
             'password'         => 'nullable|string|min:4|max:100',
-        ]);
+        ], $this->mensajes);
 
         try {
             $repetido = DB::connection('mysql')->table('usuarios')
@@ -179,14 +194,14 @@ class usuarioController extends Controller
             $datos = [
                 'nombre'          => $request->nombre,
                 'apellidoPaterno' => $request->apellido_paterno,
-                'apellidoMaterno' => $request->apellido_materno ?: null,
+                'apellidoMaterno' => $request->apellido_materno ?? '',
                 'usuario'         => $request->usuario,
                 'id_rol'          => $request->id_rol,
             ];
 
             // Si el campo contraseña se deja vacío, se conserva la actual
             if ($request->filled('password')) {
-                $datos['contrasenia'] = Hash::make($request->password);
+                $datos['contrasenia'] = $request->password; // se guarda tal como se escribe (sin cifrar)
             }
 
             DB::connection('mysql')->table('usuarios')->where('id_usu_pk', $id)->update($datos);
@@ -205,19 +220,18 @@ class usuarioController extends Controller
         }
 
         if ((string) $id === (string) session('usuario_id')) {
-            return redirect()->route('usuarios.index')->with('error', 'No puedes eliminar al usuario con el que iniciaste sesión');
+            return redirect()->route('usuarios.index')->with('error', 'No puedes dar de baja al usuario con el que iniciaste sesión');
         }
 
         try {
-            DB::connection('mysql')->table('usuarios')->where('id_usu_pk', $id)->delete();
+            DB::connection('mysql')->table('usuarios')->where('id_usu_pk', $id)->update(['estatus' => 'Inactivo']);
         }
         catch (\Exception $e) {
-            return redirect()->route('usuarios.index')->with('error', 'No se pudo eliminar: ' . $e->getMessage());
+            return redirect()->route('usuarios.index')->with('error', 'No se pudo dar de baja: ' . $e->getMessage());
         }
 
-        return redirect()->route('usuarios.index')->with('ok', 'El usuario se eliminó con éxito');
+        return redirect()->route('usuarios.index')->with('ok', 'El usuario se dio de baja con éxito');
     }
-
 
     public function verdescontinuados(){
         if ($this->sinSesion()) {

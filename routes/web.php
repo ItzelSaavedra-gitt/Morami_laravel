@@ -47,8 +47,8 @@ Route:: get('/registro_usu',[registro_usuController::class,'MiInterfaz11']);
 
 //Rutas para la creacion del CRUD usuarios
 Route::prefix('usuarios')->group(function () {
-    Route::get('/crear',[usuarioController::class,'vistacrear'])->name('usuarios.vista');
-    Route::post('/guardar',[usuarioController::class,'guardarusuario'])->name('usuarios.store');
+    Route::get('/crear',[registro_usuController::class,'MiInterfaz11'])->name('usuarios.vista');
+    Route::post('/guardar',[registro_usuController::class,'Guardar'])->name('usuarios.store');
     Route::get('/buscar',[usuarioController::class,'buscarusuario'])->name('usuarios.search');
     Route::get('/descontinuados',[usuarioController::class,'verdescontinuados'])->name('usuarios.descontinuados');
     Route::put('/{id}/reactivar',[usuarioController::class,'reactivarusuario'])->name('usuarios.reactivar');
