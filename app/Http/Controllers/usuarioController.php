@@ -23,7 +23,8 @@ class usuarioController extends Controller
         'usuario.max'               => 'El nombre de usuario admite máximo 20 caracteres.',
         'id_rol.required'           => 'Selecciona un rol.',
         'password.required'         => 'La contraseña es obligatoria.',
-        'password.min'              => 'La contraseña debe tener al menos 4 caracteres.',
+        'password.min'              => 'La contraseña debe tener al menos 8 caracteres.',
+        'password.regex'            => 'La contraseña debe tener mínimo 8 caracteres, al menos una mayúscula y un carácter especial (por ejemplo # @ ! % &). No puede llevar el símbolo $ ni espacios. Ejemplo: Morami#2026',
     ];
 
     // Verifica que haya sesión iniciada; si no, manda al login
@@ -102,7 +103,7 @@ class usuarioController extends Controller
             'apellido_materno' => 'nullable|string|max:30',
             'usuario'          => 'required|string|max:20',
             'id_rol'           => 'required|in:1,2',
-            'password'         => 'required|string|min:4|max:100',
+            'password'         => ['required', 'string', 'min:8', 'max:100', 'regex:/^(?=.*[A-Z])(?=.*[^A-Za-z0-9])[!-#%-~]{8,}$/'],
         ], $this->mensajes);
 
         try {
@@ -179,7 +180,7 @@ class usuarioController extends Controller
             'apellido_materno' => 'nullable|string|max:30',
             'usuario'          => 'required|string|max:20',
             'id_rol'           => 'required|in:1,2',
-            'password'         => 'nullable|string|min:4|max:100',
+            'password'         => ['nullable', 'string', 'min:8', 'max:100', 'regex:/^(?=.*[A-Z])(?=.*[^A-Za-z0-9])[!-#%-~]{8,}$/'],
         ], $this->mensajes);
 
         try {

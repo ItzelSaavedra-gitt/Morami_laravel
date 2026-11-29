@@ -41,7 +41,8 @@ class registro_usuController extends Controller
             'apellido_paterno' => 'required|string|max:30',
             'apellido_materno' => 'nullable|string|max:30',
             'usuario'          => 'required|string|max:20',
-            'password'         => 'required|string|min:4|max:100',
+            // Exactamente 6 caracteres, una sola mayúscula, al menos un símbolo (# @ ! % &) y sin el símbolo $
+            'password'         => ['required', 'string', 'size:6', 'regex:/^(?=[^A-Z]*[A-Z][^A-Z]*$)(?=.*[#@!%&])[A-Za-z0-9#@!%&]{6}$/'],
         ], [
             'nombre.required'           => 'El nombre es obligatorio.',
             'nombre.max'                => 'El nombre admite máximo 30 caracteres.',
@@ -51,7 +52,8 @@ class registro_usuController extends Controller
             'usuario.required'          => 'El nombre de usuario es obligatorio.',
             'usuario.max'               => 'El nombre de usuario admite máximo 20 caracteres.',
             'password.required'         => 'La contraseña es obligatoria.',
-            'password.min'              => 'La contraseña debe tener al menos 4 caracteres.',
+            'password.size'             => 'La contraseña debe tener exactamente 6 caracteres.',
+            'password.regex'            => 'La contraseña debe tener exactamente 6 caracteres, una sola mayúscula y al menos un símbolo (# @ ! % &). Solo letras, números y esos símbolos: sin $ ni espacios. Ejemplo: Mora#1',
         ]);
 
         try {

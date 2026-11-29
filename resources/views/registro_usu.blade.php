@@ -32,6 +32,15 @@
   <link rel="stylesheet" href="{{ asset('plugins/dropzone/min/dropzone.min.css') }}" />
   <!-- Theme style -->
   <link rel="stylesheet" href="{{ asset('dist/css/adminlte.min.css') }}" />
+  <style>
+    /* Reglas de la contraseña (se marcan mientras se escribe) */
+    .gm-reglas { list-style: none; margin: 8px 0 0; padding: 0; font-size: .88rem; }
+    .gm-reglas li { padding: 2px 0; color: #64748b; }
+    .gm-reglas li i { width: 18px; margin-right: 4px; }
+    .gm-reglas li.ok  { color: #15803d; }
+    .gm-reglas li.mal { color: #b42318; }
+    #btnGuardar:disabled { cursor: not-allowed; opacity: .55; }
+  </style>
 </head>
 
 <body class="hold-transition sidebar-mini">
@@ -139,7 +148,7 @@
           @endif
 
           {{-- Un solo formulario para crear y editar --}}
-          <form method="POST"
+          <form method="POST" id="formUsuario" data-editando="{{ $usuario ? '1' : '0' }}"
             action="{{ $usuario ? route('usuarios.update', $usuario->id_usu_pk) : route('usuarios.store') }}">
             @csrf
             @if($usuario)
@@ -154,19 +163,19 @@
                       <label for="nombre">Nombre</label>
                       <input type="text" id="nombre" class="form-control" name="nombre"
                         value="{{ old('nombre', $usuario->nombre ?? '') }}"
-                        placeholder="Ingresa el nombre" required>
+                        placeholder="Ingresa el nombre" maxlength="30" required>
                     </div>
                     <div class="form-group">
                       <label for="apellido_paterno">Apellido Paterno</label>
                       <input type="text" id="apellido_paterno" class="form-control" name="apellido_paterno"
                         value="{{ old('apellido_paterno', $usuario->apellidoPaterno ?? '') }}"
-                        placeholder="Ingresa el apellido paterno" required>
+                        placeholder="Ingresa el apellido paterno" maxlength="30" required>
                     </div>
                     <div class="form-group">
                       <label for="apellido_materno">Apellido Materno</label>
                       <input type="text" id="apellido_materno" class="form-control" name="apellido_materno"
                         value="{{ old('apellido_materno', $usuario->apellidoMaterno ?? '') }}"
-                        placeholder="Ingresa el apellido materno">
+                        placeholder="Ingresa el apellido materno" maxlength="30">
                     </div>
                   </div>
 
@@ -175,28 +184,47 @@
                       <label for="usuario">Nombre de usuario</label>
                       <input type="text" id="usuario" class="form-control" name="usuario"
                         value="{{ old('usuario', $usuario->usuario ?? '') }}"
-                        placeholder="Ingresa el usuario" required>
+                        placeholder="Ingresa el usuario" maxlength="20" required>
                     </div>
                     <div class="form-group">
                       <label for="password">Contraseña</label>
                       <input type="password" id="password" class="form-control" name="password"
-                        placeholder=""
+                        maxlength="6" autocomplete="new-password"
+                        pattern="(?=[^A-Z]*[A-Z][^A-Z]*$)(?=.*[#@!%&amp;])[A-Za-z0-9#@!%&amp;]{6}"
+                        title="Exactamente 6 caracteres, una sola mayúscula y al menos un símbolo (# @ ! % &amp;). Sin $ ni espacios."
                         {{ $usuario ? '' : 'required' }}>
+                      <ul class="gm-reglas" id="reglasPassword">
+                        <li data-regla="largo"><i class="far fa-circle"></i>Exactamente 6 caracteres</li>
+                        <li data-regla="mayuscula"><i class="far fa-circle"></i>Una sola letra mayúscula</li>
+                        <li data-regla="simbolo"><i class="far fa-circle"></i>Al menos un símbolo (# @ ! % &amp;)</li>
+                        <li data-regla="permitidos"><i class="far fa-circle"></i>Solo letras, números y esos símbolos (sin $ ni espacios)</li>
+                      </ul>
+                      @if($usuario)
+                      <small class="form-text text-muted">Déjala vacía para conservar la contraseña actual.</small>
+                      @endif
                     </div>
                     <div class="form-group">
                       <label for="id_rol">Rol</label>
+                      @if($usuario)
+                      {{-- Al editar sí se puede cambiar el rol --}}
                       <select id="id_rol" name="id_rol" class="form-control" required>
                         <option value="">Seleccione un rol</option>
                         <option value="1" {{ old('id_rol', $usuario->id_rol ?? '') == 1 ? 'selected' : '' }}>Administrador</option>
                         <option value="2" {{ old('id_rol', $usuario->id_rol ?? '') == 2 ? 'selected' : '' }}>Asesor de ventas</option>
                       </select>
+                      @else
+                      {{-- Al registrar, el rol siempre es Asesor de ventas --}}
+                      <input type="text" class="form-control" value="Asesor de ventas" disabled>
+                      <input type="hidden" name="id_rol" value="2">
+                      <small class="form-text text-muted">Los usuarios nuevos se registran como asesores de ventas. El rol se puede cambiar al editar.</small>
+                      @endif
                     </div>
                   </div>
                 </div>
               </div>
 
               <div class="card-footer">
-                <button type="submit" class="btn btn-success">
+                <button type="submit" class="btn btn-success" id="btnGuardar">
                   <i class="fas fa-save"></i> {{ $usuario ? 'Guardar cambios' : 'Registrar usuario' }}
                 </button>
                 <a href="{{ route('usuarios.index') }}" class="btn btn-default">Cancelar</a>
@@ -243,6 +271,71 @@
   <script src="{{ asset('dist/js/adminlte.min.js') }}"></script>
   <!-- AdminLTE for demo purposes -->
   <script src="{{ asset('dist/js/demo.js') }}"></script>
+
+  <script>
+    // Validación en vivo: el botón se activa solo cuando todos los campos obligatorios
+    // están llenos y la contraseña cumple todas las reglas
+    (function () {
+      var form     = document.getElementById('formUsuario');
+      var campo    = document.getElementById('password');
+      var boton    = document.getElementById('btnGuardar');
+      var reglas   = document.querySelectorAll('#reglasPassword li');
+      var editando = form.dataset.editando === '1';
+      if (!campo || !boton) return;
+
+      // Campos de texto obligatorios (agrega aquí más ids si quieres exigir otros)
+      var obligatorios = ['nombre', 'apellido_paterno', 'usuario']
+        .map(function (id) { return document.getElementById(id); })
+        .filter(Boolean);
+
+      // Al editar también se exige el rol (al registrar va fijo como hidden)
+      var rol = document.getElementById('id_rol');
+      if (rol && rol.tagName === 'SELECT') { obligatorios.push(rol); }
+
+      var comprobar = {
+        largo:      function (p) { return p.length === 6; },
+        mayuscula:  function (p) { return (p.match(/[A-Z]/g) || []).length === 1; },
+        simbolo:    function (p) { return /[#@!%&]/.test(p); },
+        permitidos: function (p) { return p.length > 0 && /^[A-Za-z0-9#@!%&]+$/.test(p); }
+      };
+
+      function revisar() {
+        var p = campo.value;
+        var passwordBien = true;
+
+        reglas.forEach(function (li) {
+          var cumple = comprobar[li.dataset.regla](p);
+          var icono  = li.querySelector('i');
+          li.classList.remove('ok', 'mal');
+
+          if (p === '')    { icono.className = 'far fa-circle'; }
+          else if (cumple) { li.classList.add('ok');  icono.className = 'fas fa-check-circle'; }
+          else             { li.classList.add('mal'); icono.className = 'fas fa-times-circle'; }
+
+          if (!cumple) { passwordBien = false; }
+        });
+
+        // Al editar, la contraseña puede quedar vacía (se conserva la actual)
+        var passwordOk = (editando && p === '') ? true : passwordBien;
+
+        // Todos los campos obligatorios con contenido (sin contar solo espacios)
+        var camposOk = obligatorios.every(function (el) {
+          return el.value.trim() !== '';
+        });
+
+        boton.disabled = !(passwordOk && camposOk);
+      }
+
+      // Revisar cada vez que se escribe o cambia cualquier campo
+      campo.addEventListener('input', revisar);
+      obligatorios.forEach(function (el) {
+        el.addEventListener('input', revisar);
+        el.addEventListener('change', revisar);
+      });
+
+      revisar();
+    })();
+  </script>
 </body>
 
 </html>

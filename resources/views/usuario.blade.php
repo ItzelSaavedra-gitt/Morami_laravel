@@ -354,7 +354,7 @@
               <form action="{{ route('usuarios.search') }}" method="GET" class="card-tools gm-search">
                 <div class="input-group" style="width: 300px; max-width: 100%;">
                   <input type="text" id="buscador" name="q" value="{{ $busqueda ?? '' }}"
-                    class="form-control" placeholder="Buscar por nombre o usuario" autocomplete="off">
+                    class="form-control" placeholder="Buscar por nombre" autocomplete="off">
                   <input type="hidden" name="rol" value="{{ $rolFiltro }}">
                   <div class="input-group-append">
                     <button type="submit" class="btn btn-default"><i class="fas fa-search"></i></button>
@@ -390,7 +390,7 @@
                     <td>
                       <div class="gm-person">
                         <span class="gm-avatar">{{ mb_strtoupper(mb_substr((string) $dato->nombre, 0, 1)) }}{{ mb_strtoupper(mb_substr((string) $dato->apellidoPaterno, 0, 1)) }}</span>
-                        {{ $dato->nombre }}
+                        <span class="gm-nombre">{{ $dato->nombre }}</span>
                       </div>
                     </td>
                     <td>{{ $dato->apellidoPaterno }}</td>
@@ -527,10 +527,9 @@
         var visibles = 0;
 
         filas.forEach(function (tr) {
-          // Se busca solo en nombre, apellidos y usuario (las primeras 4 columnas)
-          var celdas = tr.querySelectorAll('td');
-          var texto = '';
-          for (var i = 0; i < 4 && i < celdas.length; i++) { texto += ' ' + celdas[i].textContent; }
+          // Se busca solo en el nombre (sin las iniciales del círculo ni los apellidos)
+          var nombre = tr.querySelector('.gm-nombre');
+          var texto  = nombre ? nombre.textContent : '';
 
           var coincide = q === '' || limpiar(texto).indexOf(q) !== -1;
           tr.style.display = coincide ? '' : 'none';
@@ -544,7 +543,7 @@
       }
 
       campo.addEventListener('input', filtrar);
-      filtrar(); // Texto del buscador
+      filtrar(); // por si la página ya trae un texto en el buscador
     })();
   </script>
 
