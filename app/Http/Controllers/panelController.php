@@ -45,10 +45,10 @@ class panelController
             $totalPendientes = $estatus['Pendiente'];
 
             // ---------- Gráfica de dona: piezas en existencia por categoría ----------
-            $existencia = productosregistradosModel::select('tipo_pro', DB::raw('SUM(CantidadPiezas_pro) as total'))
+            $existencia = productosregistradosModel::select('id_clasificacion_fk', DB::raw('SUM(stock_actual) as total'))
                 ->where('estado_pro', '1')
-                ->groupBy('tipo_pro')
-                ->havingRaw('SUM(CantidadPiezas_pro) > 0')
+                ->groupBy('id_clasificacion_fk')
+                ->havingRaw('SUM(stock_actual) > 0')
                 ->orderByDesc('total')
                 ->get()
                 ->map(fn($p) => [

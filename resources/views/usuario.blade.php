@@ -347,8 +347,8 @@
                 <a href="{{ route('usuarios.vista') }}" class="btn gm-btn-primary">
                   <i class="fas fa-user-plus"></i> Registrar usuario
                 </a>
-                <a href="{{ route('usuarios.descontinuados') }}" class="btn btn-outline-secondary">
-                  <i class="fas fa-archive"></i> Usuarios inactivos
+                <a href="{{ route('usuarios.descontinuados') }}" class="btn btn-warning">
+                  <i class="fas fa-user-slash"></i> Usuarios inactivos
                 </a>
               </div>
               <form action="{{ route('usuarios.search') }}" method="GET" class="card-tools gm-search">

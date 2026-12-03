@@ -13,7 +13,6 @@ class pedidoController extends Controller
 {
     private const ESTATUS = ['Pendiente', 'Proceso', 'Completado', 'Entregado'];
 
-    // Estructura de la tabla de productos del pedido (se descubre una sola vez por petición)
     private $detalleCache = false;
     private $cacheColumnas = [];
 
@@ -22,10 +21,10 @@ class pedidoController extends Controller
         return DB::connection('mysql')->table('pedidos');
     }
 
-    private function sinSesion(){
+    private function sinSesion()
+    {
         return !session()->has('usuario_id');
     }
-
 
     private function existeTabla(string $tabla): bool
     {
@@ -48,7 +47,6 @@ class pedidoController extends Controller
         return $this->cacheColumnas[$tabla];
     }
 
-    // Primera columna de la tabla que coincide con el patrón (o null)
     private function columnaDe(string $tabla, string $patron)
     {
         foreach ($this->columnasDe($tabla) as $c) {
@@ -59,8 +57,6 @@ class pedidoController extends Controller
         return null;
     }
 
-    // Tabla y columnas donde se guardan los productos de cada pedido.
-    
     private function detalle()
     {
         if ($this->detalleCache !== false) {
@@ -84,7 +80,7 @@ class pedidoController extends Controller
             'producto' => $this->columnaDe($tabla, '/^id_pro/i'),
             'cantidad' => $this->columnaDe($tabla, '/cantidad/i'),
             'precio'   => $this->columnaDe($tabla, '/precio/i'),
-            'subtotal' => $this->columnaDe($tabla, '/subtotal/i'),
+            'subtotal' => $this->columnaDe($tabla, '/subtotal|totalpagar/i'),
             'nombre'   => $this->columnaDe($tabla, '/^nombreproducto/i'),
             'tipo'     => $this->columnaDe($tabla, '/^tipo/i'),
             'unidad'   => $this->columnaDe($tabla, '/^unidadmedida/i'),
@@ -94,8 +90,6 @@ class pedidoController extends Controller
         return $this->detalleCache = ($m['pedido'] ? $m : null);
     }
 
-    // Rellena las columnas obligatorias.
-    
     private function completarObligatorias(string $tabla, array $datos, array $omitir = []): array
     {
         try {
@@ -134,8 +128,6 @@ class pedidoController extends Controller
         return $datos;
     }
 
-
-
     private function consulta(bool $conTotal = true)
     {
         $q = DB::connection('mysql')->table('pedidos as p');
@@ -150,14 +142,11 @@ class pedidoController extends Controller
         $q->selectRaw($this->expresionCliente($hayClientes) . ' as nombreCliente_ped');
         $q->selectRaw("TRIM(CONCAT_WS(' ', u.nombre, u.apellidoPaterno, u.apellidoMaterno)) as vendedor_ped");
         $q->selectRaw(($conTotal ? $this->expresionTotal() : '0') . ' as total_ped');
-
-        // Campos que las vistas viejas pudieran pedir (vacíos, para no marcar error)
         $q->selectRaw("'' as apellidoP_ped, '' as apellidoM_ped, '' as direccion_ped, '' as municipio_ped, '' as telefono_ped, 0 as fletes_ped");
 
         return $q;
     }
 
-    // Total del pedido: suma de sus productos, con las columnas reales de la tabla de detalle
     private function expresionTotal(): string
     {
         $d = $this->detalle();
@@ -177,7 +166,6 @@ class pedidoController extends Controller
         return '0';
     }
 
-    // Nombre completo del cliente a partir de las columnas nombre*/apellido* de clientes
     private function expresionCliente(bool $hayClientes): string
     {
         if ($hayClientes) {
@@ -197,7 +185,6 @@ class pedidoController extends Controller
         return "CONCAT('Cliente ', p.id_cli_pk)";
     }
 
-    // Ejecuta la consulta con total; si algo falla, reintenta sin total
     private function obtener(callable $filtro, bool $unico = false)
     {
         try {
@@ -212,9 +199,6 @@ class pedidoController extends Controller
         }
     }
 
-
-
-    // Detecta las columnas de clientes: nombre, paterno, materno y, si existen, dirección, municipio y teléfono
     private function columnasCliente(): array
     {
         $r = ['nombre' => null, 'paterno' => null, 'materno' => null, 'direccion' => null, 'municipio' => null, 'telefono' => null];
@@ -236,7 +220,6 @@ class pedidoController extends Controller
         return $r;
     }
 
-    // Busca al cliente por nombre completo; si no existe lo crea. Devuelve su id_cli_pk
     private function buscarOCrearCliente(Request $request)
     {
         if (!$this->existeTabla('clientes')) {
@@ -276,7 +259,6 @@ class pedidoController extends Controller
         if ($cols['paterno']) { $datos[$cols['paterno']] = $paterno; }
         if ($cols['materno']) { $datos[$cols['materno']] = ($materno === '') ? null : $materno; }
 
-        // Dirección, municipio y teléfono se guardan en el cliente solo si la tabla tiene esas columnas
         foreach (['direccion' => 'direccion', 'municipio' => 'municipio', 'telefono' => 'tel'] as $clave => $campo) {
             $valor = trim((string) $request->input($campo));
             if ($cols[$clave] && $valor !== '') {
@@ -288,7 +270,6 @@ class pedidoController extends Controller
 
         return DB::connection('mysql')->table('clientes')->insertGetId($datos, 'id_cli_pk');
     }
-
 
     private function largoColumnaCliente(string $clave, int $defecto): int
     {
@@ -307,7 +288,6 @@ class pedidoController extends Controller
         return $defecto;
     }
 
-    // Datos del cliente de un pedido (para llenar el formulario al editar y el detalle)
     private function datosCliente($idCliente): array
     {
         $vacio = ['nombre' => '', 'paterno' => '', 'materno' => '', 'direccion' => '', 'municipio' => '', 'telefono' => ''];
@@ -328,23 +308,130 @@ class pedidoController extends Controller
         return $vacio;
     }
 
-
-    // Catálogo de productos activos para sugerir y autocompletar en el formulario
-    private function catalogo(){
+    // Catálogo con campos reales de tu tabla productos
+    private function catalogo()
+    {
         try {
-            return productosregistradosModel::select('id_pro_pk', 'nombre_pro', 'color_pro', 'tipo_pro', 'unidadMedida', 'precioUnitario_pro', 'CantidadPiezas_pro')
-                ->where('estado_pro', '1')
+            return productosregistradosModel::select(
+                'id_pro_pk',
+                'id_clasificacion_fk',
+                'nombre_pro',
+                'color_pro',
+                'tipo_pro',
+                'formato_pro',
+                'rendimiento_caja_pro',
+                'unidadMedida',
+                'precio_m2_pro',
+                'stock_actual',
+                'stock_minimo',
+                'es_sobre_pedido'
+            )
+                ->where('estado_pro', 1)
                 ->orderBy('nombre_pro')
                 ->get();
         } catch (\Throwable $e) {
-            return [];
+            return collect();
         }
     }
 
-    // Devuelve el id_pro_pk del producto registrado que corresponde a una fila del formulario
+    // Cotizaciones vigentes disponibles para jalar datos al pedido
+    private function cotizacionesDisponibles()
+    {
+        if (!$this->existeTabla('cotizaciones')) {
+            return collect();
+        }
+
+        try {
+            $hoy = date('Y-m-d');
+            return DB::connection('mysql')->table('cotizaciones')
+                ->select('id_cot_pk', 'cliente_cot', 'vendedor_cot', 'fecha_cot', 'fechaVencimiento_cot', 'total_cot')
+                ->where('estado_cot', 1)
+                ->where(function ($q) use ($hoy) {
+                    $q->whereNull('fechaVencimiento_cot')
+                      ->orWhere('fechaVencimiento_cot', '>=', $hoy);
+                })
+                ->orderBy('id_cot_pk', 'desc')
+                ->get();
+        } catch (\Throwable $e) {
+            return collect();
+        }
+    }
+
+    // Devuelve JSON de una cotización y sus partidas para autocompletar el pedido
+    public function cotizacionOrigen($idCotizacion)
+    {
+        if ($this->sinSesion()) {
+            return response()->json(['error' => 'No autorizado'], 401);
+        }
+
+        if (!$this->existeTabla('cotizaciones')) {
+            return response()->json(['error' => 'No existe la tabla cotizaciones'], 404);
+        }
+
+        $cot = DB::connection('mysql')->table('cotizaciones')->where('id_cot_pk', $idCotizacion)->first();
+        if (!$cot) {
+            return response()->json(['error' => 'Cotización no encontrada'], 404);
+        }
+
+        $partidas = collect();
+        if ($this->existeTabla('detalle_cotizacion')) {
+            $colsDet = $this->columnasDe('detalle_cotizacion');
+            $colFk   = in_array('id_cot_fk', $colsDet, true) ? 'id_cot_fk' : (in_array('id_cot_pk', $colsDet, true) ? 'id_cot_pk' : null);
+            $colPro  = in_array('id_pro_fk', $colsDet, true) ? 'id_pro_fk' : (in_array('id_pro_pk', $colsDet, true) ? 'id_pro_pk' : null);
+
+            if ($colFk) {
+                $rows = DB::connection('mysql')->table('detalle_cotizacion')->where($colFk, $idCotizacion)->get();
+                $idsPro = $colPro ? $rows->pluck($colPro)->filter()->unique()->all() : [];
+                $prods = $idsPro
+                    ? productosregistradosModel::whereIn('id_pro_pk', $idsPro)->get()->keyBy('id_pro_pk')
+                    : collect();
+
+                $partidas = $rows->map(function ($r) use ($colPro, $prods) {
+                    $idPro = $colPro ? ($r->{$colPro} ?? null) : null;
+                    $p     = $idPro ? $prods->get($idPro) : null;
+
+                    $cajas = (int) ($r->cajas_dcot ?? $r->cantidad_dcot ?? $r->cantidad ?? 1);
+                    if ($cajas < 1) {
+                        $cajas = 1;
+                    }
+
+                    $precioUnit = (float) ($r->precioUnitario_dcot ?? $r->precio_dcot ?? $p->precio_m2_pro ?? 0);
+
+                    return [
+                        'id_pro'       => $idPro,
+                        'nombre'       => $r->nombreProducto_dcot ?? ($p->nombre_pro ?? 'Producto'),
+                        'material'     => $r->tipo_dcot ?? ($p->tipo_pro ?? ''),
+                        'medida'       => $r->unidadMedida_dcot ?? ($p->unidadMedida ?? 'Caja'),
+                        'color'        => $r->color_dcot ?? ($p->color_pro ?? ''),
+                        'cantidad'     => $cajas,
+                        'precio'       => $precioUnit,
+                        'stock_actual' => (int) ($p->stock_actual ?? 0),
+                        'stock_minimo' => (int) ($p->stock_minimo ?? 0),
+                        'sobre_pedido' => (int) ($p->es_sobre_pedido ?? 0),
+                    ];
+                })->values();
+            }
+        }
+
+        // Separar nombre completo si viene en cliente_cot
+        $partesNombre = preg_split('/\s+/', trim((string) ($cot->cliente_cot ?? '')));
+        $nombreCli    = $partesNombre[0] ?? '';
+        $paternoCli   = $partesNombre[1] ?? '';
+        $maternoCli   = count($partesNombre) > 2 ? implode(' ', array_slice($partesNombre, 2)) : '';
+
+        return response()->json([
+            'cotizacion' => $cot,
+            'cliente' => [
+                'nombre'  => $nombreCli,
+                'paterno' => $paternoCli,
+                'materno' => $maternoCli,
+            ],
+            'partidas' => $partidas,
+        ]);
+    }
+
     private function resolverProducto(array $p)
     {
-        // Si el formulario ya trae el id (producto elegido de la lista), se valida y se usa
         if (!empty($p['id_pro']) && is_numeric($p['id_pro'])) {
             $existe = productosregistradosModel::where('id_pro_pk', (int) $p['id_pro'])->value('id_pro_pk');
             if ($existe) {
@@ -352,26 +439,24 @@ class pedidoController extends Controller
             }
         }
 
-        // Si no, se busca por nombre (y tipo / unidad / color si se indicaron)
-        $q = productosregistradosModel::where('estado_pro', '1')->where('nombre_pro', $p['nombre']);
+        $q = productosregistradosModel::where('estado_pro', 1)->where('nombre_pro', $p['nombre']);
         if (!empty($p['material'])) { $q->where('tipo_pro', $p['material']); }
         if (!empty($p['medida']))   { $q->where('unidadMedida', $p['medida']); }
         if (!empty($p['color']))    { $q->where('color_pro', $p['color']); }
 
         $id = $q->orderBy('id_pro_pk')->value('id_pro_pk');
 
-        // Último intento: solo por nombre
         if (!$id) {
-            $id = productosregistradosModel::where('estado_pro', '1')->where('nombre_pro', $p['nombre'])->orderBy('id_pro_pk')->value('id_pro_pk');
+            $id = productosregistradosModel::where('estado_pro', 1)->where('nombre_pro', $p['nombre'])->orderBy('id_pro_pk')->value('id_pro_pk');
         }
         if (!$id) {
-            throw new \Exception("El producto '{$p['nombre']}' no está registrado. Regístralo primero en Productos registrados o elígelo de la lista sugerida.");
+            throw new \Exception("El producto '{$p['nombre']}' no está registrado. Regístralo primero o elígelo de la lista.");
         }
         return $id;
     }
 
-    // Arma las filas de la tabla de detalle usando solo las columnas que existen
-    private function filasDetalle(Request $request, $idPedido){
+    private function filasDetalle(Request $request, $idPedido)
+    {
         $d = $this->detalle();
         if (!$d) {
             throw new \Exception("No existe la tabla de productos del pedido (detalle_pedido o detalle_pedidos).");
@@ -387,16 +472,15 @@ class pedidoController extends Controller
             if ($d['unidad'])   { $fila[$d['unidad']]   = $p['medida']; }
             if ($d['color'] && !empty($p['color'])) { $fila[$d['color']] = $p['color']; }
 
-            if ($d['cantidad']) { $fila[$d['cantidad']] = $p['cantidad']; }
-            if ($d['precio'])   { $fila[$d['precio']]   = $p['precio']; }
-            if ($d['subtotal']) { $fila[$d['subtotal']] = round($p['cantidad'] * $p['precio'], 2); }
+            if ($d['cantidad']) { $fila[$d['cantidad']] = (int) $p['cantidad']; }
+            if ($d['precio'])   { $fila[$d['precio']]   = (float) $p['precio']; }
+            if ($d['subtotal']) { $fila[$d['subtotal']] = round((int) $p['cantidad'] * (float) $p['precio'], 2); }
 
             $filas[] = $this->completarObligatorias($d['tabla'], $fila);
         }
         return $filas;
     }
 
-    // Productos de un pedido, con nombres de campo uniformes sin importar cómo esté armada la tabla
     private function detallesDe($id)
     {
         $d = $this->detalle();
@@ -417,7 +501,7 @@ class pedidoController extends Controller
         return $filas->map(function ($r) use ($d, $prods) {
             $p        = $d['producto'] ? $prods->get($r->{$d['producto']}) : null;
             $cantidad = $d['cantidad'] ? ($r->{$d['cantidad']} ?? 0) : 0;
-            $precio   = $d['precio']   ? ($r->{$d['precio']}   ?? 0) : ($p->precioUnitario_pro ?? 0);
+            $precio   = $d['precio']   ? ($r->{$d['precio']}   ?? 0) : ($p->precio_m2_pro ?? 0);
 
             return (object) [
                 'id_pro'             => $d['producto'] ? ($r->{$d['producto']} ?? null) : null,
@@ -428,11 +512,48 @@ class pedidoController extends Controller
                 'cantidad_det'       => $cantidad,
                 'precioUnitario_det' => $precio,
                 'subtotal_det'       => $d['subtotal'] ? ($r->{$d['subtotal']} ?? $cantidad * $precio) : $cantidad * $precio,
+                'stock_actual'       => (int) ($p->stock_actual ?? 0),
+                'stock_minimo'       => (int) ($p->stock_minimo ?? 0),
+                'sobre_pedido'       => (int) ($p->es_sobre_pedido ?? 0),
             ];
         });
     }
 
+    // Construye resumen de alertas de stock sin impedir guardar el pedido
+    private function evaluarAlertasStock(array $productos): array
+    {
+        $insuficientes = [];
+        $bajos = [];
 
+        foreach ($productos as $p) {
+            $cant = (int) ($p['cantidad'] ?? 0);
+            $idPro = $p['id_pro'] ?? null;
+            $prod = null;
+
+            if ($idPro && is_numeric($idPro)) {
+                $prod = productosregistradosModel::where('id_pro_pk', (int) $idPro)->first();
+            }
+            if (!$prod && !empty($p['nombre'])) {
+                $prod = productosregistradosModel::where('nombre_pro', $p['nombre'])->first();
+            }
+            if (!$prod) {
+                continue;
+            }
+
+            $stockActual  = (int) ($prod->stock_actual ?? 0);
+            $stockMinimo  = (int) ($prod->stock_minimo ?? 0);
+            $sobrePedido  = (int) ($prod->es_sobre_pedido ?? 0);
+
+            if ($stockActual < $cant || $sobrePedido === 1) {
+                $faltante = max(0, $cant - $stockActual);
+                $insuficientes[] = "{$prod->nombre_pro} (solicitado: {$cant}, disponible: {$stockActual}" . ($faltante > 0 ? ", faltan: {$faltante}" : ", sobre pedido") . ")";
+            } elseif ($stockActual <= $stockMinimo || ($stockActual - $cant) <= $stockMinimo) {
+                $bajos[] = "{$prod->nombre_pro} (disponible: {$stockActual}, mínimo: {$stockMinimo})";
+            }
+        }
+
+        return ['insuficientes' => $insuficientes, 'bajos' => $bajos];
+    }
 
     private function reglas(bool $conEstatus): array
     {
@@ -487,16 +608,18 @@ class pedidoController extends Controller
         return $f ? $f->format('Y-m-d') : null;
     }
 
-
-    public function MiInterfaz6(){
+    public function MiInterfaz6()
+    {
         return $this->listar('', '');
     }
 
-    public function buscarpedido(Request $request){
+    public function buscarpedido(Request $request)
+    {
         return $this->listar(trim((string) $request->input('fecha')), trim((string) $request->input('estatus')));
     }
 
-    private function listar(string $filtroFecha, string $filtroEstatus){
+    private function listar(string $filtroFecha, string $filtroEstatus)
+    {
         if ($this->sinSesion()) {
             return redirect('/login');
         }
@@ -512,30 +635,33 @@ class pedidoController extends Controller
             $titulo = "Grupo Morami";
 
             return view("pedido", compact('titulo', 'resPedido', 'fechas', 'filtroFecha', 'filtroEstatus'));
-        }
-        catch (\Exception $e) {
+        } catch (\Exception $e) {
             return response("Error al consultar la base de datos: " . $e->getMessage(), 500);
         }
     }
 
-
-    public function vistacrearpedido(){
+    public function vistacrearpedido()
+    {
         if ($this->sinSesion()) {
             return redirect('/login');
         }
-        $pedido = null;
-        $cliente = ['nombre' => '', 'paterno' => '', 'materno' => '', 'direccion' => '', 'municipio' => '', 'telefono' => ''];
-        $detalles = [];
-        $catalogo = $this->catalogo();
-        return view("registro_pedidos", compact('pedido', 'cliente', 'detalles', 'catalogo'));
+        $pedido       = null;
+        $cliente      = ['nombre' => '', 'paterno' => '', 'materno' => '', 'direccion' => '', 'municipio' => '', 'telefono' => ''];
+        $detalles     = [];
+        $catalogo     = $this->catalogo();
+        $cotizaciones = $this->cotizacionesDisponibles();
+        return view("registro_pedidos", compact('pedido', 'cliente', 'detalles', 'catalogo', 'cotizaciones'));
     }
 
-    public function guardarpedido(Request $request){
+    public function guardarpedido(Request $request)
+    {
         if ($this->sinSesion()) {
             return redirect('/login');
         }
 
         $request->validate($this->reglas(false), $this->mensajes());
+
+        $alertas = $this->evaluarAlertasStock($request->input('productos', []));
 
         try {
             DB::connection('mysql')->transaction(function () use ($request) {
@@ -543,7 +669,7 @@ class pedidoController extends Controller
                     'fecha_ped'   => $this->fechaSql($request->fecha),
                     'estatus_ped' => 'Pendiente',
                     'id_cli_pk'   => $this->buscarOCrearCliente($request),
-                    'id_usu_pk'   => session('usuario_id'),     // el vendedor es quien tiene la sesión
+                    'id_usu_pk'   => session('usuario_id'),
                 ];
                 if ($this->fechaSql($request->fecha_entrega)) {
                     $datos['fechaEntrega_ped'] = $this->fechaSql($request->fecha_entrega);
@@ -555,21 +681,28 @@ class pedidoController extends Controller
                 $filas = $this->filasDetalle($request, $idPedido);
                 DB::connection('mysql')->table($this->detalle()['tabla'])->insert($filas);
             });
-        }
-        catch (\Exception $e) {
+        } catch (\Exception $e) {
             Log::error('pedidoController@guardarpedido: ' . $e->getMessage());
             return back()->withInput()->with('error', 'No se pudo guardar: ' . $e->getMessage());
         }
 
-        return redirect()->route('pedidos.index')->with('ok', 'El pedido se registró con éxito');
+        $redirect = redirect()->route('pedidos.index')->with('ok', 'El pedido se registró con éxito');
+
+        if (!empty($alertas['insuficientes'])) {
+            $redirect->with(
+                'alerta_stock',
+                'Stock insuficiente o sin stock en: ' . implode('; ', $alertas['insuficientes']) .
+                '. Comenta a tu cliente que su pedido se manejará sobre pedido y asigna una fecha de entrega.'
+            );
+        } elseif (!empty($alertas['bajos'])) {
+            $redirect->with('alerta_stock_bajo', 'Stock bajo en: ' . implode('; ', $alertas['bajos']) . '.');
+        }
+
+        return $redirect;
     }
 
-
-    // =====================================================================
-    //  EDITAR
-    // =====================================================================
-
-    public function vistaeditarpedido($id){
+    public function vistaeditarpedido($id)
+    {
         if ($this->sinSesion()) {
             return redirect('/login');
         }
@@ -580,8 +713,7 @@ class pedidoController extends Controller
                 $cliente  = $this->datosCliente($pedido->id_cli_pk);
                 $detalles = $this->detallesDe($id);
             }
-        }
-        catch (\Exception $e) {
+        } catch (\Exception $e) {
             return response("Error al consultar la base de datos: " . $e->getMessage(), 500);
         }
 
@@ -589,12 +721,13 @@ class pedidoController extends Controller
             return redirect()->route('pedidos.index')->with('error', 'El pedido no existe');
         }
 
-        $catalogo = $this->catalogo();
-        return view("registro_pedidos", compact('pedido', 'cliente', 'detalles', 'catalogo'));
+        $catalogo     = $this->catalogo();
+        $cotizaciones = $this->cotizacionesDisponibles();
+        return view("registro_pedidos", compact('pedido', 'cliente', 'detalles', 'catalogo', 'cotizaciones'));
     }
 
-    // Datos del pedido, de su cliente y de sus productos en JSON (para "Mostrar detalles")
-    public function editarpedido($id){
+    public function editarpedido($id)
+    {
         if ($this->sinSesion()) {
             return response()->json(['error' => 'No autorizado'], 401);
         }
@@ -612,13 +745,15 @@ class pedidoController extends Controller
         ]);
     }
 
-
-    public function actualizarpedido(Request $request, $id){
+    public function actualizarpedido(Request $request, $id)
+    {
         if ($this->sinSesion()) {
             return redirect('/login');
         }
 
         $request->validate($this->reglas(true), $this->mensajes());
+
+        $alertas = $this->evaluarAlertasStock($request->input('productos', []));
 
         try {
             $actual = $this->pedidos()->select('id_ped_pk', 'fechaEntrega_ped')->where('id_ped_pk', $id)->first();
@@ -640,7 +775,6 @@ class pedidoController extends Controller
                     'id_cli_pk'        => $this->buscarOCrearCliente($request),
                 ]);
 
-                // Se reemplazan los productos del pedido por los del formulario
                 $d = $this->detalle();
                 if ($d) {
                     DB::connection('mysql')->table($d['tabla'])->where($d['pedido'], $id)->delete();
@@ -648,17 +782,28 @@ class pedidoController extends Controller
                 $filas = $this->filasDetalle($request, $id);
                 DB::connection('mysql')->table($this->detalle()['tabla'])->insert($filas);
             });
-        }
-        catch (\Exception $e) {
+        } catch (\Exception $e) {
             Log::error('pedidoController@actualizarpedido: ' . $e->getMessage());
             return back()->withInput()->with('error', 'No se pudo actualizar: ' . $e->getMessage());
         }
 
-        return redirect()->route('pedidos.index')->with('ok', 'El pedido se actualizó con éxito');
+        $redirect = redirect()->route('pedidos.index')->with('ok', 'El pedido se actualizó con éxito');
+
+        if (!empty($alertas['insuficientes'])) {
+            $redirect->with(
+                'alerta_stock',
+                'Stock insuficiente o sin stock en: ' . implode('; ', $alertas['insuficientes']) .
+                '. Comenta a tu cliente que su pedido se manejará sobre pedido y asigna una fecha de entrega.'
+            );
+        } elseif (!empty($alertas['bajos'])) {
+            $redirect->with('alerta_stock_bajo', 'Stock bajo en: ' . implode('; ', $alertas['bajos']) . '.');
+        }
+
+        return $redirect;
     }
 
-
-    public function eliminarpedido($id){
+    public function eliminarpedido($id)
+    {
         if ($this->sinSesion()) {
             return redirect('/login');
         }
@@ -671,8 +816,7 @@ class pedidoController extends Controller
                 }
                 $this->pedidos()->where('id_ped_pk', $id)->delete();
             });
-        }
-        catch (\Exception $e) {
+        } catch (\Exception $e) {
             return redirect()->route('pedidos.index')->with('error', 'No se pudo eliminar: ' . $e->getMessage());
         }
 

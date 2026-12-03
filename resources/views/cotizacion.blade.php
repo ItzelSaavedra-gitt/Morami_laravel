@@ -4,23 +4,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Grupo Morami | Cotizaciones</title>
+  <title>{{ $titulo ?? 'Grupo Morami | Cotizaciones' }}</title>
+
   <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Source+Sans+Pro:300,400,400i,700&display=fallback">
   <link rel="stylesheet" href="{{ asset('plugins/fontawesome-free/css/all.min.css') }}">
-  <link rel="stylesheet" href="{{ asset('plugins/daterangepicker/daterangepicker.css') }}">
-  <link rel="stylesheet" href="{{ asset('plugins/icheck-bootstrap/icheck-bootstrap.min.css') }}">
-  <link rel="stylesheet" href="{{ asset('plugins/bootstrap-colorpicker/css/bootstrap-colorpicker.min.css') }}">
-  <link rel="stylesheet" href="{{ asset('plugins/tempusdominus-bootstrap-4/css/tempusdominus-bootstrap-4.min.css') }}">
-  <link rel="stylesheet" href="{{ asset('plugins/select2/css/select2.min.css') }}">
-  <link rel="stylesheet" href="{{ asset('plugins/select2-bootstrap4-theme/select2-bootstrap4.min.css') }}">
-  <link rel="stylesheet" href="{{ asset('plugins/bootstrap4-duallistbox/bootstrap-duallistbox.min.css') }}">
-  <link rel="stylesheet" href="{{ asset('plugins/bs-stepper/css/bs-stepper.min.css') }}">
-  <link rel="stylesheet" href="{{ asset('plugins/dropzone/min/dropzone.min.css') }}">
   <link rel="stylesheet" href="{{ asset('dist/css/adminlte.min.css') }}">
 </head>
 
 <body class="hold-transition sidebar-mini">
   <div class="wrapper">
+
+    <!-- Navbar -->
     <nav class="main-header navbar navbar-expand navbar-white navbar-light">
       <ul class="navbar-nav">
         <li class="nav-item">
@@ -63,8 +57,6 @@
         margin-right: 0;
         border-radius: 50%;
         box-shadow: 0 2px 6px rgba(18, 24, 143, 0.15);
-        /*Sombra del logo*/
-        opacity: 2;
       }
 
       .gm-brand-title {
@@ -72,6 +64,38 @@
         font-weight: 700;
         color: #0636a7;
         letter-spacing: -0.01em;
+      }
+
+      .gm-page-title {
+        font-weight: 700;
+        color: #0f172a;
+        letter-spacing: -0.015em;
+      }
+
+      .gm-card {
+        border: 1px solid #e2e8f0;
+        border-radius: 12px;
+        box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+        overflow: hidden;
+      }
+
+      .gm-card .card-header {
+        background: #f8fafc;
+        border-bottom: 1px solid #e2e8f0;
+        padding: 0.9rem 1.25rem;
+      }
+
+      .gm-card .card-title {
+        font-weight: 700;
+        color: #1e293b;
+        font-size: 1rem;
+      }
+
+      .table thead th {
+        background-color: #f1f5f9;
+        color: #334155;
+        font-weight: 700;
+        border-bottom-width: 1px;
       }
     </style>
 
@@ -88,12 +112,24 @@
       </div>
     </aside>
 
+    <!-- Content Wrapper -->
     <div class="content-wrapper">
       <section class="content-header">
         <div class="container-fluid">
-          <div class="row mb-2">
+          <div class="row mb-2 align-items-center">
             <div class="col-sm-6">
-              <h1>Cotizaciones</h1>
+              <h1 class="gm-page-title">
+                <i class="fas fa-file-invoice-dollar text-primary mr-2"></i>Cotizaciones vigentes
+              </h1>
+            </div>
+            <div class="col-sm-6 text-sm-right mt-2 mt-sm-0">
+              <a href="{{ route('cotizaciones.caducadas') }}" class="btn btn-outline-warning btn-sm mr-1">
+                <i class="fas fa-clock mr-1"></i> Caducadas
+                <span class="badge badge-warning ml-1">{{ $totalCaducadas ?? 0 }}</span>
+              </a>
+              <a href="{{ route('cotizaciones.vista') }}" class="btn btn-primary btn-sm">
+                <i class="fas fa-plus mr-1"></i> Nueva cotización
+              </a>
             </div>
           </div>
         </div>
@@ -102,120 +138,114 @@
       <section class="content">
         <div class="container-fluid">
 
-          {{-- Mensajes que manda el controlador --}}
           @if(session('ok'))
-          <div class="alert alert-success">{{ session('ok') }}</div>
-          @endif
-          @if(session('error'))
-          <div class="alert alert-danger">{{ session('error') }}</div>
+          <div class="alert alert-success alert-dismissible fade show" role="alert">
+            <i class="fas fa-check mr-1"></i> {{ session('ok') }}
+            <button type="button" class="close" data-dismiss="alert" aria-label="Cerrar">
+              <span aria-hidden="true">×</span>
+            </button>
+          </div>
           @endif
 
-          <div class="card">
-            <div class="card-header">
-              <a href="{{ route('cotizaciones.vista') }}" class="btn btn-success">
-                <i class="fas fa-plus"></i> Nueva Cotización
-              </a>
+          @if(session('error'))
+          <div class="alert alert-danger alert-dismissible fade show" role="alert">
+            <i class="fas fa-exclamation-triangle mr-1"></i> {{ session('error') }}
+            <button type="button" class="close" data-dismiss="alert" aria-label="Cerrar">
+              <span aria-hidden="true">×</span>
+            </button>
+          </div>
+          @endif
+
+          <div class="card gm-card">
+            <div class="card-header d-flex justify-content-between align-items-center flex-wrap">
+              <h3 class="card-title mb-2 mb-md-0">Listado de cotizaciones activas</h3>
+
+              <form method="GET" action="{{ url('/cotizacion') }}" class="form-inline">
+                <div class="input-group input-group-sm">
+                  <input type="text" name="q" class="form-control"
+                    placeholder="Buscar folio, cliente, asesor..."
+                    value="{{ $busqueda ?? '' }}">
+                  <div class="input-group-append">
+                    <button type="submit" class="btn btn-primary">
+                      <i class="fas fa-search"></i>
+                    </button>
+                    @if(!empty($busqueda))
+                    <a href="{{ url('/cotizacion') }}" class="btn btn-outline-secondary" title="Limpiar">
+                      <i class="fas fa-times"></i>
+                    </a>
+                    @endif
+                  </div>
+                </div>
+              </form>
             </div>
 
-            <div class="card-body">
-              <div class="mb-3">
-                <form action="{{ url('/cotizacion') }}" method="get" class="form-inline">
-                  <input class="form-control mr-sm-2" type="search" name="q"
-                    value="{{ $busqueda ?? '' }}" placeholder="Buscar..." aria-label="Search">
-                  <button class="btn btn-outline-primary" type="submit">Buscar</button>
-                  @if(!empty($busqueda))
-                  <a href="{{ url('/cotizacion') }}" class="btn btn-link">Ver todas</a>
-                  @endif
-                </form>
-              </div>
-
+            <div class="card-body p-0">
               <div class="table-responsive">
-                <table id="example1" class="table table-bordered table-striped">
+                <table class="table table-bordered table-hover mb-0">
                   <thead>
                     <tr>
-                      <th>No.</th>
-                      <th>Fecha</th>
+                      <th style="width: 75px;">Folio</th>
                       <th>Cliente</th>
-                      <th>Vendedor</th>
+                      <th>Asesor</th>
+                      <th>Solicitud</th>
                       <th>Vencimiento</th>
+                      <th>Estado</th>
                       <th class="text-right">Total</th>
-                      <th class="text-center">Acciones</th>
+                      <th class="text-center" style="width: 190px;">Acciones</th>
                     </tr>
                   </thead>
                   <tbody>
                     @forelse($resCotizacion as $fila)
                     <tr>
-                      <td>{{ $fila->id_cot_pk }}</td>
-                      <td>{{ $fila->fecha_cot }}</td>
+                      <td><b>#{{ $fila->id_cot_pk }}</b></td>
                       <td>{{ $fila->cliente_cot }}</td>
-                      <td>{{ $fila->vendedor_cot }}</td>
-                      <td>{{ $fila->fechaVencimiento_cot }}</td>
-                      <td class="text-right">$ {{ number_format($fila->total_cot, 2) }}</td>
-                      <td class="text-center text-nowrap">
-                        <a href="{{ route('cotizaciones.show', $fila->id_cot_pk) }}"
-                          class="btn btn-sm btn-primary" title="Editar">
-                          <i class="fas fa-edit"></i>
+                      <td>{{ $fila->vendedor_cot ?: '—' }}</td>
+                      <td>{{ !empty($fila->fecha_cot) ? date('d/m/Y', strtotime($fila->fecha_cot)) : '—' }}</td>
+                      <td>{{ !empty($fila->fechaVencimiento_cot) ? date('d/m/Y', strtotime($fila->fechaVencimiento_cot)) : '—' }}</td>
+                      <td>
+                        <span class="badge badge-success">Activa</span>
+                      </td>
+                      <td class="text-right font-weight-bold">
+                        ${{ number_format((float) $fila->total_cot, 2) }}
+                      </td>
+                      <td class="text-center">
+                        <a href="{{ route('cotizaciones.show', $fila->id_cot_pk) }}" class="btn btn-xs btn-warning" title="Editar cotización">
+                          <i class="fas fa-edit"></i> Editar
                         </a>
 
-                        <form action="{{ route('cotizaciones.destroy', $fila->id_cot_pk) }}" method="POST"
-                          class="d-inline"
-                          onsubmit="return confirm('¿Eliminar esta cotización?')">
+                        <form action="{{ route('cotizaciones.desactivar', $fila->id_cot_pk) }}" method="POST" class="d-inline"
+                          onsubmit="return confirm('¿Deseas desactivar la cotización #{{ $fila->id_cot_pk }}? Pasará a caducadas por 90 días.');">
                           @csrf
-                          @method('DELETE')
-                          <button type="submit" class="btn btn-sm btn-danger" title="Eliminar">
-                            <i class="fas fa-trash"></i>
+                          @method('PATCH')
+                          <button type="submit" class="btn btn-xs btn-outline-secondary" title="Desactivar cotización">
+                            <i class="fas fa-ban"></i> Desactivar
                           </button>
                         </form>
                       </td>
                     </tr>
                     @empty
                     <tr>
-                      <td colspan="7" class="text-center text-muted py-4">
-                        @if(!empty($busqueda))
-                        No se encontraron cotizaciones para "{{ $busqueda }}".
-                        @else
-                        Aún no hay cotizaciones registradas.
-                        @endif
+                      <td colspan="8" class="text-center text-muted py-4">
+                        No hay cotizaciones vigentes registradas.
                       </td>
                     </tr>
                     @endforelse
                   </tbody>
                 </table>
               </div>
-
-              <button onclick="history.back()" style="background-color: #28a745; color: white; padding: 10px 20px; border: none; border-radius: 5px; cursor: pointer;">
-                Regresar
-              </button>
             </div>
           </div>
+
         </div>
       </section>
     </div>
-
-    <footer class="main-footer">
-      <div class="float-right d-none d-sm-block">
-        <b>Version</b> 3.1.0
-      </div>
-    </footer>
 
     <aside class="control-sidebar control-sidebar-dark"></aside>
   </div>
 
   <script src="{{ asset('plugins/jquery/jquery.min.js') }}"></script>
   <script src="{{ asset('plugins/bootstrap/js/bootstrap.bundle.min.js') }}"></script>
-  <script src="{{ asset('plugins/select2/js/select2.full.min.js') }}"></script>
-  <script src="{{ asset('plugins/bootstrap4-duallistbox/jquery.bootstrap-duallistbox.min.js') }}"></script>
-  <script src="{{ asset('plugins/moment/moment.min.js') }}"></script>
-  <script src="{{ asset('plugins/inputmask/jquery.inputmask.min.js') }}"></script>
-  <script src="{{ asset('plugins/daterangepicker/daterangepicker.js') }}"></script>
-  <script src="{{ asset('plugins/bootstrap-colorpicker/js/bootstrap-colorpicker.min.js') }}"></script>
-  <script src="{{ asset('plugins/tempusdominus-bootstrap-4/js/tempusdominus-bootstrap-4.min.js') }}"></script>
-  <script src="{{ asset('plugins/bootstrap-switch/js/bootstrap-switch.min.js') }}"></script>
-  <script src="{{ asset('plugins/bs-stepper/js/bs-stepper.min.js') }}"></script>
-  <script src="{{ asset('plugins/dropzone/min/dropzone.min.js') }}"></script>
   <script src="{{ asset('dist/js/adminlte.min.js') }}"></script>
-  <script src="{{ asset('dist/js/demo.js') }}"></script>
-
 </body>
 
 </html>

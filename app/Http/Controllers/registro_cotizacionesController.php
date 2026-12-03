@@ -10,7 +10,7 @@ use App\Models\productosregistradosModel;
 
 class registro_cotizacionesController
 {
-    // Tabla donde se guardan los productos de cada cotización.
+    // Tabla donde se guardan los productos de cada cotización
     private $tablaDetalle = 'detalle_cotizacion';
     private $colDetalle = [
         'cotizacion' => 'id_cot_pk',
@@ -23,12 +23,31 @@ class registro_cotizacionesController
     // Días de vigencia que se suman a la fecha de solicitud
     private $diasVigencia = 10;
 
+    // Plazo en días que permanece desactivada/vencida antes de poder eliminarse
+    private $diasRetencionDesactivada = 90;
 
     private function sinSesion()
     {
         return !session()->has('usuario_id');
     }
 
+    // < 0.47 baja al entero; >= 0.47 y <= 0.50 cobra .50; > 0.50 sube al siguiente entero
+    private function aplicarReglaCentavos(float $monto): float
+    {
+        $montoRedondeado = round($monto, 2);
+        $entero          = (int) floor($montoRedondeado);
+        $centavos        = round($montoRedondeado - $entero, 2);
+
+        if ($centavos > 0.50) {
+            return (float) ($entero + 1);
+        }
+
+        if ($centavos >= 0.47) {
+            return (float) ($entero + 0.50);
+        }
+
+        return (float) $entero;
+    }
 
     // Detecta las columnas nombre / apellido paterno / apellido materno de clientes
     private function columnasCliente()
@@ -87,8 +106,6 @@ class registro_cotizacionesController
             $datos[$cols['materno']] = ($materno === '') ? null : $materno;
         }
 
-        // Rellena las columnas obligatorias sin valor por defecto (teléfono, correo, etc.)
-        // que este formulario no captura, para que el INSERT no falle.
         foreach (DB::connection('mysql')->select('SHOW COLUMNS FROM `clientes`') as $col) {
             $nombreCol   = $col->Field;
             $extra       = strtolower((string) $col->Extra);
@@ -142,24 +159,25 @@ class registro_cotizacionesController
         ];
     }
 
-
-    // Catálogo de productos activos (para sugerir y autocompletar en el formulario)
-    private function catalogoProductos()
+    // Clasificaciones activas para el primer select en cascada
+    private function catalogoClasificaciones()
     {
         try {
-            return productosregistradosModel::select('id_pro_pk', 'nombre_pro', 'color_pro', 'tipo_pro', 'formato_pro', 'unidadMedida', 'precioUnitario_pro')
-                ->where('estado_pro', '1')
-                ->orderBy('nombre_pro')
-                ->get()
-                ->map(function ($p) {
+            if (!Schema::connection('mysql')->hasTable('clasificaciones')) {
+                return [];
+            }
+
+            $q = DB::connection('mysql')->table('clasificaciones');
+            if (Schema::connection('mysql')->hasColumn('clasificaciones', 'estado_clas')) {
+                $q->where('estado_clas', 1);
+            }
+
+            return $q->orderBy('id_clasificacion_pk')
+                ->get(['id_clasificacion_pk', 'nombre_clasificacion'])
+                ->map(function ($cl) {
                     return [
-                        'id'      => $p->id_pro_pk,
-                        'nombre'  => $p->nombre_pro,
-                        'color'   => $p->color_pro ?? '',
-                        'tipo'    => $p->tipo_pro ?? '',
-                        'formato' => $p->formato_pro ?? '',
-                        'unidad'  => $p->unidadMedida ?? '',
-                        'precio'  => (float) $p->precioUnitario_pro,
+                        'id'     => (int) $cl->id_clasificacion_pk,
+                        'nombre' => trim((string) $cl->nombre_clasificacion),
                     ];
                 })
                 ->values()
@@ -169,19 +187,64 @@ class registro_cotizacionesController
         }
     }
 
-    // Regresa el id_pro_pk del producto registrado que corresponde a una fila del formulario
-    private function resolverProducto(array $it)
+    // Catálogo de productos activos con su clasificación, tipo, rendimiento, precio y stock
+    private function catalogoProductos()
     {
-        // Si el formulario ya trae el id (producto elegido del catálogo), se valida y se usa
+        try {
+            $cols = Schema::connection('mysql')->getColumnListing('productos');
+            $colCla = in_array('id_clasificacion_pk', $cols)
+                ? 'id_clasificacion_pk'
+                : (in_array('id_clasificacion_fk', $cols) ? 'id_clasificacion_fk' : 'id_clasificacion_pk');
+
+            $query = productosregistradosModel::query();
+            if (in_array('estado_pro', $cols)) {
+                $query->whereIn('estado_pro', ['1', 1, 'Activo', 'activo', true]);
+            }
+
+            return $query->orderBy('nombre_pro')
+                ->get()
+                ->map(function ($p) use ($colCla) {
+                    $rendimiento = (float) ($p->rendimiento_caja_pro ?? 0);
+                    $usaCajasM2  = $rendimiento > 0;
+                    $precioRef   = $usaCajasM2
+                        ? (float) ($p->precio_m2_pro ?? 0)
+                        : (float) ($p->precioUnitario_pro ?? 0);
+
+                    return [
+                        'id'               => (int) $p->id_pro_pk,
+                        'id_clasificacion' => (int) ($p->{$colCla} ?? 0),
+                        'nombre'           => trim((string) ($p->nombre_pro ?? '')),
+                        'color'            => trim((string) ($p->color_pro ?? '')),
+                        'tipo'             => trim((string) ($p->tipo_pro ?? '')),
+                        'formato'          => trim((string) ($p->formato_pro ?? '')),
+                        'unidad'           => trim((string) ($p->unidadMedida ?? '')),
+                        'rendimiento'      => $rendimiento,
+                        'usa_m2'           => $usaCajasM2,
+                        'precio'           => $precioRef,
+                        'stock'            => (int) ($p->stock_actual ?? 0),
+                    ];
+                })
+                ->values()
+                ->all();
+        } catch (\Throwable $e) {
+            return [];
+        }
+    }
+
+    // Busca el modelo completo del producto registrado para obtener su ID y rendimiento real
+    private function buscarProductoRegistrado(array $it)
+    {
         if (!empty($it['id_pro']) && is_numeric($it['id_pro'])) {
-            $existe = productosregistradosModel::where('id_pro_pk', (int) $it['id_pro'])->value('id_pro_pk');
-            if ($existe) {
-                return $existe;
+            $prod = productosregistradosModel::where('id_pro_pk', (int) $it['id_pro'])->first();
+            if ($prod) {
+                return $prod;
             }
         }
 
-        // Si no, se busca por nombre (y tipo / unidad / color si se indicaron)
         $q = productosregistradosModel::where('estado_pro', '1')->where('nombre_pro', $it['nombre']);
+        if (!empty($it['id_clasificacion'])) {
+            $q->where('id_clasificacion_pk', (int) $it['id_clasificacion']);
+        }
         if (!empty($it['tipo'])) {
             $q->where('tipo_pro', $it['tipo']);
         }
@@ -192,19 +255,19 @@ class registro_cotizacionesController
             $q->where('color_pro', $it['color']);
         }
 
-        $id = $q->orderBy('id_pro_pk')->value('id_pro_pk');
-        if (!$id) {
+        $prod = $q->orderBy('id_pro_pk')->first();
+        if (!$prod) {
             throw new \Exception(
                 "El producto '{$it['nombre']}' ({$it['tipo']}, {$it['unidad']}"
                 . (!empty($it['color']) ? ", {$it['color']}" : '')
-                . ") no está registrado. Regístralo primero en Productos registrados o elígelo de la lista sugerida."
+                . ") no está registrado."
             );
         }
 
-        return $id;
+        return $prod;
     }
 
-    // Productos de una cotización, en el formato que usa el formulario
+    // Productos de una cotización existente (para mostrarlos al editar)
     private function productosDeCotizacion($idCotizacion)
     {
         if (!Schema::connection('mysql')->hasTable($this->tablaDetalle)) {
@@ -221,23 +284,33 @@ class registro_cotizacionesController
         $prods = productosregistradosModel::whereIn('id_pro_pk', $ids)->get()->keyBy('id_pro_pk');
 
         return $filas->map(function ($r) use ($c, $prods) {
-            $idPro = $r->{$c['producto']};
-            $p     = $prods->get($idPro);
+            $idPro        = $r->{$c['producto']};
+            $p            = $prods->get($idPro);
+            $rendimiento  = (float) ($p->rendimiento_caja_pro ?? 0);
+            $cajasOPiezas = (int) ($r->{$c['cantidad']} ?? 1);
+            $precio       = (float) ($r->{$c['precio']} ?? 0);
+            $metrosReales = $rendimiento > 0 ? round($cajasOPiezas * $rendimiento, 4) : null;
+            $subtotal     = (float) ($r->{$c['subtotal']} ?? 0);
 
             return [
-                'id_pro'   => $idPro,
-                'nombre'   => $p->nombre_pro ?? '',
-                'color'    => $p->color_pro ?? '',
-                'tipo'     => $p->tipo_pro ?? '',
-                'unidad'   => $p->unidadMedida ?? '',
-                'cantidad' => (int) ($r->{$c['cantidad']} ?? 1),
-                'precio'   => (float) ($r->{$c['precio']} ?? 0),
+                'id_pro'           => (int) $idPro,
+                'id_clasificacion' => (int) ($p->id_clasificacion_pk ?? 0),
+                'nombre'           => $p->nombre_pro ?? '',
+                'color'            => $p->color_pro ?? '',
+                'tipo'             => $p->tipo_pro ?? '',
+                'unidad'           => $p->unidadMedida ?? '',
+                'rendimiento'      => $rendimiento,
+                'm2_solicitados'   => $metrosReales,
+                'metros_reales'    => $metrosReales,
+                'cantidad'         => $cajasOPiezas,
+                'precio'           => $precio,
+                'subtotal'         => $subtotal,
+                'stock'            => (int) ($p->stock_actual ?? 0),
             ];
         })->values()->all();
     }
 
-    // Valida y recalcula los productos que mandó el formulario (JSON).
-    
+    // Valida y recalcula los productos con la lógica de negocio
     private function leerProductos($json)
     {
         $lista = json_decode((string) $json, true);
@@ -250,53 +323,100 @@ class registro_cotizacionesController
         $total = 0;
 
         foreach ($lista as $i => $p) {
-            $nombre   = trim((string) ($p['nombre'] ?? ''));
-            $tipo     = trim((string) ($p['tipo'] ?? ''));
-            $unidad   = trim((string) ($p['unidad'] ?? ''));
-            $color    = trim((string) ($p['color'] ?? ''));
-            $cantidad = $p['cantidad'] ?? null;
-            $precio   = $p['precio'] ?? null;
+            $nombre = trim((string) ($p['nombre'] ?? ''));
+            $tipo   = trim((string) ($p['tipo'] ?? ''));
+            $unidad = trim((string) ($p['unidad'] ?? ''));
+            $color  = trim((string) ($p['color'] ?? ''));
+            $precio = $p['precio'] ?? null;
 
             if ($nombre === '' || $tipo === '' || $unidad === '') {
                 return [null, 0, 'El producto #' . ($i + 1) . ' está incompleto'];
-            }
-            if (!is_numeric($cantidad) || (int) $cantidad < 1) {
-                return [null, 0, 'La cantidad del producto #' . ($i + 1) . ' no es válida'];
             }
             if (!is_numeric($precio) || (float) $precio < 0) {
                 return [null, 0, 'El precio del producto #' . ($i + 1) . ' no es válido'];
             }
 
-            $cantidad = (int) $cantidad;
-            $precio   = round((float) $precio, 2);
-            $subtotal = round($cantidad * $precio, 2);
-            $total   += $subtotal;
+            try {
+                $prodDb = $this->buscarProductoRegistrado([
+                    'id_pro'           => $p['id_pro'] ?? null,
+                    'id_clasificacion' => $p['id_clasificacion'] ?? null,
+                    'nombre'           => $nombre,
+                    'tipo'             => $tipo,
+                    'unidad'           => $unidad,
+                    'color'            => $color,
+                ]);
+            } catch (\Throwable $e) {
+                return [null, 0, $e->getMessage()];
+            }
 
-            $items[] = [
-                'id_pro'   => $p['id_pro'] ?? null,
-                'nombre'   => $nombre,
-                'color'    => $color,
-                'tipo'     => $tipo,
-                'unidad'   => $unidad,
-                'cantidad' => $cantidad,
-                'precio'   => $precio,
-                'subtotal' => $subtotal,
-            ];
+            $rendimiento = (float) ($prodDb->rendimiento_caja_pro ?? 0);
+            $precio      = round((float) $precio, 2);
+
+            if ($rendimiento > 0) {
+                $m2Solicitados = $p['m2_solicitados'] ?? $p['cantidad'] ?? null;
+                if (!is_numeric($m2Solicitados) || (float) $m2Solicitados <= 0) {
+                    return [null, 0, 'Ingresa los metros cuadrados requeridos para el producto #' . ($i + 1)];
+                }
+
+                $m2Solicitados = (float) $m2Solicitados;
+                $cajas         = (int) ceil($m2Solicitados / $rendimiento);
+                $metrosReales  = round($cajas * $rendimiento, 4);
+                $subtotal      = $this->aplicarReglaCentavos($metrosReales * $precio);
+
+                $items[] = [
+                    'id_pro'           => $prodDb->id_pro_pk,
+                    'id_clasificacion' => (int) ($prodDb->id_clasificacion_pk ?? 0),
+                    'nombre'           => $nombre,
+                    'color'            => $color,
+                    'tipo'             => $tipo,
+                    'unidad'           => $unidad,
+                    'rendimiento'      => $rendimiento,
+                    'm2_solicitados'   => $m2Solicitados,
+                    'metros_reales'    => $metrosReales,
+                    'cantidad'         => $cajas,
+                    'precio'           => $precio,
+                    'subtotal'         => $subtotal,
+                ];
+            } else {
+                $cantidad = $p['cantidad'] ?? null;
+                if (!is_numeric($cantidad) || (int) $cantidad < 1) {
+                    return [null, 0, 'La cantidad del producto #' . ($i + 1) . ' no es válida'];
+                }
+
+                $cantidad = (int) $cantidad;
+                $subtotal = $this->aplicarReglaCentavos($cantidad * $precio);
+
+                $items[] = [
+                    'id_pro'           => $prodDb->id_pro_pk,
+                    'id_clasificacion' => (int) ($prodDb->id_clasificacion_pk ?? 0),
+                    'nombre'           => $nombre,
+                    'color'            => $color,
+                    'tipo'             => $tipo,
+                    'unidad'           => $unidad,
+                    'rendimiento'      => 0,
+                    'm2_solicitados'   => null,
+                    'metros_reales'    => null,
+                    'cantidad'         => $cantidad,
+                    'precio'           => $precio,
+                    'subtotal'         => $subtotal,
+                ];
+            }
+
+            $total += $subtotal;
         }
 
         return [$items, round($total, 2), null];
     }
 
-    // Inserta las filas de detalle de una cotización
     private function guardarDetalle($idCotizacion, array $items)
     {
-        $c = $this->colDetalle;
+        $c     = $this->colDetalle;
         $filas = [];
 
         foreach ($items as $it) {
             $filas[] = [
                 $c['cotizacion'] => $idCotizacion,
-                $c['producto']   => $this->resolverProducto($it),
+                $c['producto']   => $it['id_pro'],
                 $c['cantidad']   => $it['cantidad'],
                 $c['precio']     => $it['precio'],
                 $c['subtotal']   => $it['subtotal'],
@@ -305,7 +425,6 @@ class registro_cotizacionesController
 
         DB::connection('mysql')->table($this->tablaDetalle)->insert($filas);
     }
-
 
     private function reglas()
     {
@@ -339,7 +458,6 @@ class registro_cotizacionesController
         return "No existe la tabla '{$this->tablaDetalle}'.";
     }
 
-    // Se conserva por si alguna ruta antigua todavía llama a MiInterfaz8
     public function MiInterfaz8()
     {
         return $this->vistacrearcotizacion();
@@ -351,11 +469,13 @@ class registro_cotizacionesController
             return redirect('/login');
         }
 
-        $cotizacion = null;
-        $cliente    = ['nombre' => '', 'paterno' => '', 'materno' => ''];
-        $productos  = [];
-        $catalogo   = $this->catalogoProductos();
-        return view('registro_cotizaciones', compact('cotizacion', 'cliente', 'productos', 'catalogo'));
+        $cotizacion      = null;
+        $cliente         = ['nombre' => '', 'paterno' => '', 'materno' => ''];
+        $productos       = [];
+        $clasificaciones = $this->catalogoClasificaciones();
+        $catalogo        = $this->catalogoProductos();
+
+        return view('registro_cotizaciones', compact('cotizacion', 'cliente', 'productos', 'clasificaciones', 'catalogo'));
     }
 
     public function guardarcotizacion(Request $request)
@@ -386,13 +506,19 @@ class registro_cotizacionesController
                     trim((string) $request->apellido_materno)
                 );
 
-                $idCot = cotizacionModel::insertGetId([
+                $datosCot = [
                     'id_cli_pk'            => $idCli,
-                    'id_usu_pk'            => session('usuario_id'),   // el vendedor es quien tiene la sesión
+                    'id_usu_pk'            => session('usuario_id'),
                     'fecha_cot'            => $fechaSql,
                     'fechaVencimiento_cot' => $vence,
                     'total_cot'            => $total,
-                ], 'id_cot_pk');
+                ];
+
+                if (Schema::connection('mysql')->hasColumn('cotizaciones', 'estado_cot')) {
+                    $datosCot['estado_cot'] = 1;
+                }
+
+                $idCot = cotizacionModel::insertGetId($datosCot, 'id_cot_pk');
 
                 $this->guardarDetalle($idCot, $items);
             });
@@ -416,14 +542,15 @@ class registro_cotizacionesController
                 return redirect('/cotizacion')->with('error', 'La cotización no existe');
             }
 
-            $cliente   = $this->datosCliente($cotizacion->id_cli_pk);
-            $productos = $this->productosDeCotizacion($id);
-            $catalogo  = $this->catalogoProductos();
+            $cliente         = $this->datosCliente($cotizacion->id_cli_pk);
+            $productos       = $this->productosDeCotizacion($id);
+            $clasificaciones = $this->catalogoClasificaciones();
+            $catalogo        = $this->catalogoProductos();
         } catch (\Throwable $e) {
             return response("Error al consultar la base de datos: " . $e->getMessage(), 500);
         }
 
-        return view('registro_cotizaciones', compact('cotizacion', 'cliente', 'productos', 'catalogo'));
+        return view('registro_cotizaciones', compact('cotizacion', 'cliente', 'productos', 'clasificaciones', 'catalogo'));
     }
 
     public function actualizarcotizacion(Request $request, $id)
@@ -454,14 +581,22 @@ class registro_cotizacionesController
                     trim((string) $request->apellido_materno)
                 );
 
-                cotizacionModel::where('id_cot_pk', $id)->update([
+                $datosActualizacion = [
                     'id_cli_pk'            => $idCli,
                     'fecha_cot'            => $fechaSql,
                     'fechaVencimiento_cot' => $vence,
                     'total_cot'            => $total,
-                ]);
+                ];
 
-                // Se reemplaza el detalle completo por lo que quedó en el formulario
+                if (Schema::connection('mysql')->hasColumn('cotizaciones', 'estado_cot')) {
+                    $datosActualizacion['estado_cot'] = 1;
+                }
+                if (Schema::connection('mysql')->hasColumn('cotizaciones', 'fechaDesactivacion_cot')) {
+                    $datosActualizacion['fechaDesactivacion_cot'] = null;
+                }
+
+                cotizacionModel::where('id_cot_pk', $id)->update($datosActualizacion);
+
                 DB::connection('mysql')->table($this->tablaDetalle)
                     ->where($this->colDetalle['cotizacion'], $id)->delete();
 
@@ -474,6 +609,65 @@ class registro_cotizacionesController
         return redirect('/cotizacion')->with('ok', 'La cotización se actualizó con éxito');
     }
 
+    public function desactivarcotizacion($id)
+    {
+        if ($this->sinSesion()) {
+            return redirect('/login');
+        }
+
+        try {
+            if (!Schema::connection('mysql')->hasColumn('cotizaciones', 'estado_cot')) {
+                return redirect('/cotizacion')->with('error', 'Agrega primero la columna estado_cot en la tabla cotizaciones.');
+            }
+
+            $datos = ['estado_cot' => 0];
+            if (Schema::connection('mysql')->hasColumn('cotizaciones', 'fechaDesactivacion_cot')) {
+                $datos['fechaDesactivacion_cot'] = date('Y-m-d');
+            }
+
+            cotizacionModel::where('id_cot_pk', $id)->update($datos);
+        } catch (\Throwable $e) {
+            return redirect('/cotizacion')->with('error', 'No se pudo desactivar: ' . $e->getMessage());
+        }
+
+        return redirect('/cotizacion')->with(
+            'ok',
+            'La cotización se desactivó y se conservará por ' . $this->diasRetencionDesactivada . ' días antes de poder eliminarse.'
+        );
+    }
+
+    public function reactivarcotizacion($id)
+    {
+        if ($this->sinSesion()) {
+            return redirect('/login');
+        }
+
+        try {
+            $nuevaVigencia = (new \DateTime('today'))
+                ->modify('+' . $this->diasVigencia . ' days')
+                ->format('Y-m-d');
+
+            $datos = [
+                'fechaVencimiento_cot' => $nuevaVigencia,
+            ];
+
+            if (Schema::connection('mysql')->hasColumn('cotizaciones', 'estado_cot')) {
+                $datos['estado_cot'] = 1;
+            }
+            if (Schema::connection('mysql')->hasColumn('cotizaciones', 'fechaDesactivacion_cot')) {
+                $datos['fechaDesactivacion_cot'] = null;
+            }
+
+            cotizacionModel::where('id_cot_pk', $id)->update($datos);
+        } catch (\Throwable $e) {
+            return redirect('/cotizacion')->with('error', 'No se pudo reactivar: ' . $e->getMessage());
+        }
+
+        return redirect('/cotizacion')->with(
+            'ok',
+            'La cotización se reactivó con nueva vigencia. Entra a Editar si necesitas actualizar precios.'
+        );
+    }
 
     public function eliminarcotizacion($id)
     {
@@ -482,6 +676,31 @@ class registro_cotizacionesController
         }
 
         try {
+            $cot = cotizacionModel::where('id_cot_pk', $id)->first();
+            if (!$cot) {
+                return redirect('/cotizacion')->with('error', 'La cotización no existe');
+            }
+
+            $estado = (int) ($cot->estado_cot ?? 1);
+            $fechaReferencia = null;
+
+            if ($estado === 0 && !empty($cot->fechaDesactivacion_cot)) {
+                $fechaReferencia = new \DateTime($cot->fechaDesactivacion_cot);
+            } elseif (!empty($cot->fechaVencimiento_cot)) {
+                $fechaReferencia = new \DateTime($cot->fechaVencimiento_cot);
+            }
+
+            if ($fechaReferencia) {
+                $diasTranscurridos = (int) $fechaReferencia->diff(new \DateTime('today'))->format('%r%a');
+                if ($diasTranscurridos < $this->diasRetencionDesactivada) {
+                    $faltan = $this->diasRetencionDesactivada - $diasTranscurridos;
+                    return redirect('/cotizacion')->with(
+                        'error',
+                        "Aún no cumplen los {$this->diasRetencionDesactivada} días de espera para eliminar esta cotización (faltan {$faltan} días). Primero desactívala si ya no se usará."
+                    );
+                }
+            }
+
             DB::connection('mysql')->transaction(function () use ($id) {
                 if (!$this->sinTablaDetalle()) {
                     DB::connection('mysql')->table($this->tablaDetalle)

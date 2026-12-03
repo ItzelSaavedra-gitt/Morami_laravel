@@ -23,8 +23,6 @@
 <body class="hold-transition sidebar-mini">
 
     @php
-    // Productos que se muestran al abrir el formulario:
-    // los que quedaron escritos si hubo un error al guardar, o los del pedido que se está editando
     $inicial = [];
     if (is_array(old('productos'))) {
     foreach (old('productos') as $p) {
@@ -36,6 +34,9 @@
     'color' => $p['color'] ?? '',
     'cantidad' => (int) ($p['cantidad'] ?? 1),
     'precio' => (float) ($p['precio'] ?? 0),
+    'stock_actual' => (int) ($p['stock_actual'] ?? 0),
+    'stock_minimo' => (int) ($p['stock_minimo'] ?? 0),
+    'sobre_pedido' => (int) ($p['sobre_pedido'] ?? 0),
     ];
     }
     } else {
@@ -48,11 +49,13 @@
     'color' => $d->color_det,
     'cantidad' => (int) $d->cantidad_det,
     'precio' => (float) $d->precioUnitario_det,
+    'stock_actual' => (int) ($d->stock_actual ?? 0),
+    'stock_minimo' => (int) ($d->stock_minimo ?? 0),
+    'sobre_pedido' => (int) ($d->sobre_pedido ?? 0),
     ];
     }
     }
 
-    // Catálogo de productos registrados (para sugerir y autocompletar)
     $catalogoJs = collect($catalogo ?? [])->map(function ($p) {
     return [
     'id' => $p->id_pro_pk,
@@ -60,29 +63,32 @@
     'color' => $p->color_pro ?? '',
     'tipo' => $p->tipo_pro ?? '',
     'unidad' => $p->unidadMedida ?? '',
-    'precio' => (float) $p->precioUnitario_pro,
+    'precio' => (float) ($p->precio_m2_pro ?? 0),
+    'stock_actual' => (int) ($p->stock_actual ?? 0),
+    'stock_minimo' => (int) ($p->stock_minimo ?? 0),
+    'sobre_pedido' => (int) ($p->es_sobre_pedido ?? 0),
     ];
     })->values()->all();
 
-    // Estatus disponibles (si el pedido ya tiene otro, también se muestra)
     $estatusActual = old('estatus', $pedido->estatus_ped ?? 'Pendiente');
     $estatusLista = array_values(array_unique(array_merge(['Pendiente', 'Proceso', 'Completado'], [$estatusActual])));
     @endphp
 
     <div class="wrapper">
 
-        <!-- Navbar -->
         <nav class="main-header navbar navbar-expand navbar-white navbar-light">
             <ul class="navbar-nav">
                 <li class="nav-item">
                     <a class="nav-link" data-widget="pushmenu" href="#" role="button"><i class="fas fa-bars"></i></a>
                 </li>
                 <li class="nav-item d-none d-sm-inline-block">
-                    <a href="{{ url('/panel') }}" class="nav-link">Home</a>
+                    <a href="{{ url('/panel') }}" class="nav-link">Inicio</a>
+                </li>
+                <li class="nav-item d-none d-sm-inline-block">
+                    <a href="{{ route('pedidos.index') }}" class="nav-link">Pedidos</a>
                 </li>
             </ul>
         </nav>
-        <!-- /.navbar -->
 
         <style>
             .main-header.navbar {
@@ -115,8 +121,6 @@
                 margin-right: 0;
                 border-radius: 50%;
                 box-shadow: 0 2px 6px rgba(18, 24, 143, 0.15);
-                /*Sombra del logo*/
-                opacity: 2;
             }
 
             .gm-brand-title {
@@ -127,7 +131,6 @@
             }
         </style>
 
-        <!-- Menú lateral -->
         <aside class="main-sidebar sidebar-light-primary gm-aside-shell">
             <a class="brand-link gm-brand-header">
                 <img src="{{ asset('dist/img/iconoMorami.png') }}" alt="GM Logo"
@@ -140,7 +143,6 @@
             </div>
         </aside>
 
-        <!-- Content Wrapper -->
         <div class="content-wrapper">
             <section class="content-header">
                 <div class="container-fluid">
@@ -168,6 +170,20 @@
                     </div>
                     @endif
 
+                    {{-- Alerta dinámica de stock insuficiente / sobre pedido --}}
+                    <div class="alert alert-warning d-none" id="alertaStockBox" role="alert">
+                        <h5 class="alert-heading mb-1"><i class="fas fa-exclamation-triangle mr-1"></i> Atención: Stock insuficiente o sobre pedido</h5>
+                        <p class="mb-1" id="alertaStockDetalle"></p>
+                        <hr class="my-2">
+                        <p class="mb-0 font-weight-bold">
+                            Comenta a tu cliente que su pedido se manejará sobre pedido y asigna una fecha de entrega. Puedes guardar el pedido sin problema.
+                        </p>
+                    </div>
+
+                    <div class="alert alert-info d-none" id="alertaStockBajoBox" role="alert">
+                        <i class="fas fa-info-circle mr-1"></i> <span id="alertaStockBajoDetalle"></span>
+                    </div>
+
                     <form id="formPedido" method="post"
                         action="{{ !empty($pedido) ? route('pedidos.update', $pedido->id_ped_pk) : route('pedidos.store') }}">
                         @csrf
@@ -175,17 +191,40 @@
                         @method('PUT')
                         @endif
 
-                        {{-- Datos de apoyo para el JavaScript (no se envían) --}}
                         <input type="hidden" id="catalogo_json" value="{{ json_encode($catalogoJs) }}">
                         <input type="hidden" id="productos_inicial" value="{{ json_encode($inicial) }}">
-
-                        {{-- Aquí el JavaScript crea los campos productos[0][nombre], productos[0][cantidad], etc. --}}
                         <div id="camposProductos"></div>
 
                         <div class="mb-3">
                             <button type="submit" class="btn btn-success">{{ !empty($pedido) ? 'Actualizar' : 'Registrar' }}</button>
                             <a href="{{ route('pedidos.index') }}" class="btn btn-danger">Cancelar</a>
                         </div>
+
+                        {{-- Jalar información desde una cotización --}}
+                        @if(!empty($cotizaciones) && count($cotizaciones) > 0)
+                        <div class="card card-outline card-info mb-3">
+                            <div class="card-body py-2">
+                                <div class="row align-items-center">
+                                    <div class="col-md-5">
+                                        <label class="mb-1"><i class="fas fa-file-invoice-dollar text-info mr-1"></i> Jalar datos desde cotización vigente</label>
+                                        <select class="form-control form-control-sm" id="selectorCotizacion">
+                                            <option value="">-- Seleccionar cotización (opcional) --</option>
+                                            @foreach($cotizaciones as $cot)
+                                            <option value="{{ $cot->id_cot_pk }}">
+                                                Folio #{{ $cot->id_cot_pk }} — {{ $cot->cliente_cot }} (${{ number_format((float)$cot->total_cot, 2) }})
+                                            </option>
+                                            @endforeach
+                                        </select>
+                                    </div>
+                                    <div class="col-md-7 mt-2 mt-md-0">
+                                        <small class="text-muted" id="estadoCotizacion">
+                                            Al elegir una cotización se cargarán cliente y cantidades de cajas/unidades directamente al pedido.
+                                        </small>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        @endif
 
                         <!-- ===== Datos del cliente ===== -->
                         <div class="card card-primary">
@@ -227,7 +266,7 @@
                                             <div class="input-group date" id="fechaSolicitudPicker" data-target-input="nearest">
                                                 <input type="text" class="form-control datetimepicker-input"
                                                     data-target="#fechaSolicitudPicker" name="fecha" autocomplete="off"
-                                                    value="{{ old('fecha', !empty($pedido->fecha_ped) ? date('d/m/Y', strtotime($pedido->fecha_ped)) : '') }}">
+                                                    value="{{ old('fecha', !empty($pedido->fecha_ped) ? date('d/m/Y', strtotime($pedido->fecha_ped)) : date('d/m/Y')) }}">
                                                 <div class="input-group-append" data-target="#fechaSolicitudPicker" data-toggle="datetimepicker">
                                                     <div class="input-group-text"><i class="fa fa-calendar"></i></div>
                                                 </div>
@@ -235,10 +274,10 @@
                                         </div>
 
                                         <div class="form-group">
-                                            <label>Fecha de entrega <small class="text-muted">(opcional)</small></label>
+                                            <label>Fecha de entrega <small class="text-muted">(asígnala si es sobre pedido)</small></label>
                                             <div class="input-group date" id="fechaEntregaPicker" data-target-input="nearest">
                                                 <input type="text" class="form-control datetimepicker-input"
-                                                    data-target="#fechaEntregaPicker" name="fecha_entrega" autocomplete="off"
+                                                    data-target="#fechaEntregaPicker" name="fecha_entrega" id="fecha_entrega" autocomplete="off"
                                                     value="{{ old('fecha_entrega', !empty($pedido->fechaEntrega_ped) ? date('d/m/Y', strtotime($pedido->fechaEntrega_ped)) : '') }}">
                                                 <div class="input-group-append" data-target="#fechaEntregaPicker" data-toggle="datetimepicker">
                                                     <div class="input-group-text"><i class="fa fa-calendar"></i></div>
@@ -277,7 +316,7 @@
                         <!-- ===== Productos ===== -->
                         <div class="card card-warning" id="seccionProductos">
                             <div class="card-header">
-                                <h3 class="card-title">Agregar Productos al Pedido</h3>
+                                <h3 class="card-title">Agregar Productos al Pedido (cajas o piezas directas)</h3>
                             </div>
                             <div class="card-body">
                                 <div class="row">
@@ -286,46 +325,32 @@
                                             <label>Nombre del producto</label>
                                             <input type="text" class="form-control" id="p_nombre" maxlength="100"
                                                 list="listaProductos" autocomplete="off"
-                                                placeholder="Ingresa el nombre de algún producto">
+                                                placeholder="Escribe o selecciona un producto">
                                             <datalist id="listaProductos">
                                                 @foreach($catalogoJs as $pc)
-                                                <option value="{{ $pc['nombre'] }}">{{ $pc['color'] }}</option>
+                                                <option value="{{ $pc['nombre'] }}">Stock: {{ $pc['stock_actual'] }} | {{ $pc['color'] }}</option>
                                                 @endforeach
                                             </datalist>
+                                            <small class="form-text text-muted" id="infoStockActual"></small>
                                         </div>
                                         <div class="form-group">
                                             <label>Tipo de producto</label>
-                                            <select class="form-control" id="p_tipo">
-                                                <option value="">Seleccione un tipo</option>
-                                                <option value="Loseta">Loseta</option>
-                                                <option value="Pegazulejo">Pegazulejo</option>
-                                                <option value="Decorado">Decorado</option>
-                                            </select>
+                                            <input type="text" class="form-control" id="p_tipo" placeholder="Ej. Porcelanato brillo o mate, fachaleta o piedrin">
                                         </div>
                                         <div class="form-group">
                                             <label>Unidad de medida</label>
-                                            <select class="form-control" id="p_unidad">
-                                                <option value="">Seleccione una opción</option>
-                                                <option value="Caja">Caja</option>
-                                                <option value="Bulto">Bulto</option>
-                                                <option value="Pieza">Pieza</option>
-                                            </select>
+                                            <input type="text" class="form-control" id="p_unidad" placeholder="Ej. Caja, Pieza, Saco">
                                         </div>
                                     </div>
 
                                     <div class="col-md-6">
                                         <div class="form-group">
                                             <label>Color</label>
-                                            <select class="form-control" id="p_color">
-                                                <option value="">Seleccione una opción</option>
-                                                @foreach(['Negro', 'Blanco', 'Beige', 'Café', 'Gris', 'Azul', 'Verde', 'Terracota', 'Dorado'] as $col)
-                                                <option value="{{ $col }}">{{ $col }}</option>
-                                                @endforeach
-                                            </select>
+                                            <input type="text" class="form-control" id="p_color" placeholder="Color del producto">
                                         </div>
                                         <div class="form-group">
-                                            <label>Cantidad</label>
-                                            <input type="number" class="form-control" id="p_cantidad" min="1" max="1000" step="1" value="1">
+                                            <label>Cantidad (cajas o unidades directas)</label>
+                                            <input type="number" class="form-control" id="p_cantidad" min="1" max="10000" step="1" value="1">
                                         </div>
                                         <div class="form-group">
                                             <label>Precio unitario</label>
@@ -353,6 +378,7 @@
                                                 <th>Tipo</th>
                                                 <th>Unidad</th>
                                                 <th>Cantidad</th>
+                                                <th>Stock / Estado</th>
                                                 <th>Precio</th>
                                                 <th>Subtotal</th>
                                                 <th class="text-center">Quitar</th>
@@ -376,22 +402,12 @@
 
     <script src="{{ asset('plugins/jquery/jquery.min.js') }}"></script>
     <script src="{{ asset('plugins/bootstrap/js/bootstrap.bundle.min.js') }}"></script>
-    <script src="{{ asset('plugins/select2/js/select2.full.min.js') }}"></script>
-    <script src="{{ asset('plugins/bootstrap4-duallistbox/jquery.bootstrap-duallistbox.min.js') }}"></script>
     <script src="{{ asset('plugins/moment/moment.min.js') }}"></script>
-    <script src="{{ asset('plugins/inputmask/jquery.inputmask.min.js') }}"></script>
-    <script src="{{ asset('plugins/daterangepicker/daterangepicker.js') }}"></script>
-    <script src="{{ asset('plugins/bootstrap-colorpicker/js/bootstrap-colorpicker.min.js') }}"></script>
     <script src="{{ asset('plugins/tempusdominus-bootstrap-4/js/tempusdominus-bootstrap-4.min.js') }}"></script>
-    <script src="{{ asset('plugins/bootstrap-switch/js/bootstrap-switch.min.js') }}"></script>
-    <script src="{{ asset('plugins/bs-stepper/js/bs-stepper.min.js') }}"></script>
-    <script src="{{ asset('plugins/dropzone/min/dropzone.min.js') }}"></script>
     <script src="{{ asset('dist/js/adminlte.min.js') }}"></script>
-    <script src="{{ asset('dist/js/demo.js') }}"></script>
 
     <script>
         $(function() {
-            // Calendarios (dd/mm/aaaa)
             $('#fechaSolicitudPicker').datetimepicker({
                 format: 'DD/MM/YYYY'
             });
@@ -399,7 +415,6 @@
                 format: 'DD/MM/YYYY'
             });
 
-            // ---- Productos del pedido ----
             var productos = [];
             try {
                 productos = JSON.parse($('#productos_inicial').val() || '[]');
@@ -416,10 +431,10 @@
             }
             if (!Array.isArray(catalogo)) catalogo = [];
 
-            var idSeleccionado = null;
+            var productoActivo = null;
 
             function dinero(n) {
-                return '$' + Number(n).toLocaleString('en-US', {
+                return '$' + Number(n || 0).toLocaleString('en-US', {
                     minimumFractionDigits: 2,
                     maximumFractionDigits: 2
                 });
@@ -440,6 +455,39 @@
                 return i;
             }
 
+            function actualizarAlertasGenerales() {
+                var insuf = [];
+                var bajos = [];
+
+                productos.forEach(function(p) {
+                    var cant = parseInt(p.cantidad, 10) || 0;
+                    var stock = parseInt(p.stock_actual, 10) || 0;
+                    var minStock = parseInt(p.stock_minimo, 10) || 0;
+                    var sobrePed = parseInt(p.sobre_pedido, 10) === 1;
+
+                    if (stock < cant || sobrePed) {
+                        var faltante = Math.max(0, cant - stock);
+                        insuf.push(p.nombre + ' (pedido: ' + cant + ', stock: ' + stock + (faltante > 0 ? ', faltan: ' + faltante : ', sobre pedido') + ')');
+                    } else if (stock <= minStock || (stock - cant) <= minStock) {
+                        bajos.push(p.nombre + ' (stock: ' + stock + ', mínimo: ' + minStock + ')');
+                    }
+                });
+
+                if (insuf.length > 0) {
+                    $('#alertaStockDetalle').text('No hay stock o el stock es insuficiente en: ' + insuf.join('; ') + '.');
+                    $('#alertaStockBox').removeClass('d-none');
+                } else {
+                    $('#alertaStockBox').addClass('d-none');
+                }
+
+                if (bajos.length > 0) {
+                    $('#alertaStockBajoDetalle').text('Stock bajo o cerca del mínimo en: ' + bajos.join('; ') + '.');
+                    $('#alertaStockBajoBox').removeClass('d-none');
+                } else {
+                    $('#alertaStockBajoBox').addClass('d-none');
+                }
+            }
+
             function render() {
                 var tbody = document.getElementById('tablaProductos');
                 var campos = document.getElementById('camposProductos');
@@ -450,16 +498,21 @@
                 if (productos.length === 0) {
                     var vacio = document.createElement('tr');
                     var td = celda('Aún no has agregado productos.', 'text-center text-muted py-3');
-                    td.colSpan = 8;
+                    td.colSpan = 9;
                     vacio.appendChild(td);
                     tbody.appendChild(vacio);
                 }
 
                 productos.forEach(function(p, i) {
-                    var subtotal = Math.round(p.cantidad * p.precio * 100) / 100;
+                    var cant = parseInt(p.cantidad, 10) || 0;
+                    var precio = parseFloat(p.precio) || 0;
+                    var stock = parseInt(p.stock_actual, 10) || 0;
+                    var minStock = parseInt(p.stock_minimo, 10) || 0;
+                    var sobrePed = parseInt(p.sobre_pedido, 10) === 1;
+
+                    var subtotal = Math.round(cant * precio * 100) / 100;
                     total += subtotal;
 
-                    // Fila visible
                     var tr = document.createElement('tr');
                     tr.appendChild(celda(i + 1));
 
@@ -474,8 +527,19 @@
 
                     tr.appendChild(celda(p.material));
                     tr.appendChild(celda(p.medida));
-                    tr.appendChild(celda(p.cantidad));
-                    tr.appendChild(celda(dinero(p.precio)));
+                    tr.appendChild(celda(cant));
+
+                    var tdStock = document.createElement('td');
+                    if (stock < cant || sobrePed) {
+                        tdStock.innerHTML = '<span class="badge badge-danger">Sin stock / Sobre pedido</span><br><small class="text-danger">Stock: ' + stock + '</small>';
+                    } else if (stock <= minStock || (stock - cant) <= minStock) {
+                        tdStock.innerHTML = '<span class="badge badge-warning">Stock bajo</span><br><small class="text-muted">Stock: ' + stock + '</small>';
+                    } else {
+                        tdStock.innerHTML = '<span class="badge badge-success">Disponible</span><br><small class="text-muted">Stock: ' + stock + '</small>';
+                    }
+                    tr.appendChild(tdStock);
+
+                    tr.appendChild(celda(dinero(precio)));
                     tr.appendChild(celda(dinero(subtotal)));
 
                     var tdQuitar = document.createElement('td');
@@ -494,53 +558,112 @@
 
                     tbody.appendChild(tr);
 
-                    // Campos ocultos que viajan al servidor
                     campos.appendChild(campo('productos[' + i + '][id_pro]', p.id_pro));
                     campos.appendChild(campo('productos[' + i + '][nombre]', p.nombre));
                     campos.appendChild(campo('productos[' + i + '][material]', p.material));
                     campos.appendChild(campo('productos[' + i + '][medida]', p.medida));
                     campos.appendChild(campo('productos[' + i + '][color]', p.color));
-                    campos.appendChild(campo('productos[' + i + '][cantidad]', p.cantidad));
-                    campos.appendChild(campo('productos[' + i + '][precio]', p.precio));
+                    campos.appendChild(campo('productos[' + i + '][cantidad]', cant));
+                    campos.appendChild(campo('productos[' + i + '][precio]', precio));
+                    campos.appendChild(campo('productos[' + i + '][stock_actual]', stock));
+                    campos.appendChild(campo('productos[' + i + '][stock_minimo]', minStock));
+                    campos.appendChild(campo('productos[' + i + '][sobre_pedido]', sobrePed ? 1 : 0));
                 });
 
                 document.getElementById('totalPedido').textContent = dinero(total);
+                actualizarAlertasGenerales();
             }
 
-            // Si el usuario sigue escribiendo, ya no es el producto elegido de la lista
+            function refrescarInfoStockInput() {
+                var cant = parseInt($('#p_cantidad').val(), 10) || 0;
+                if (!productoActivo) {
+                    $('#infoStockActual').text('');
+                    return;
+                }
+                var stock = parseInt(productoActivo.stock_actual, 10) || 0;
+                var msg = 'Stock disponible: ' + stock + ' | Mínimo: ' + (productoActivo.stock_minimo || 0);
+                if (stock < cant || parseInt(productoActivo.sobre_pedido, 10) === 1) {
+                    msg += ' — ¡Stock insuficiente! Se manejará sobre pedido (asigna fecha de entrega).';
+                    $('#infoStockActual').removeClass('text-muted').addClass('text-danger font-weight-bold');
+                } else {
+                    $('#infoStockActual').removeClass('text-danger font-weight-bold').addClass('text-muted');
+                }
+                $('#infoStockActual').text(msg);
+            }
+
             $('#p_nombre').on('input', function() {
-                idSeleccionado = null;
+                var n = $(this).val().trim().toLowerCase();
+                var match = catalogo.find(function(c) {
+                    return String(c.nombre).toLowerCase() === n;
+                });
+                productoActivo = match || null;
+                refrescarInfoStockInput();
             });
 
-            // Al elegir un producto del catálogo se llenan tipo, unidad, color y precio
             $('#p_nombre').on('change', function() {
                 var n = $(this).val().trim().toLowerCase();
                 var coincide = catalogo.filter(function(c) {
                     return String(c.nombre).toLowerCase() === n;
                 });
-
                 if (coincide.length === 1) {
                     var c = coincide[0];
-                    idSeleccionado = c.id;
+                    productoActivo = c;
                     $('#p_tipo').val(c.tipo || '');
                     $('#p_unidad').val(c.unidad || '');
                     $('#p_color').val(c.color || '');
                     $('#p_precio').val(Number(c.precio || 0).toFixed(2));
+                    refrescarInfoStockInput();
                 }
+            });
+
+            $('#p_cantidad').on('input change', refrescarInfoStockInput);
+
+            $('#selectorCotizacion').on('change', function() {
+                var idCot = $(this).val();
+                if (!idCot) return;
+
+                $('#estadoCotizacion').text('Cargando cotización #' + idCot + '...');
+                fetch("{{ url('/pedidos/desde-cotizacion') }}/" + idCot, {
+                        headers: {
+                            'Accept': 'application/json'
+                        }
+                    })
+                    .then(function(r) {
+                        return r.json();
+                    })
+                    .then(function(data) {
+                        if (data.error) {
+                            $('#estadoCotizacion').text(data.error);
+                            return;
+                        }
+                        if (data.cliente) {
+                            if (data.cliente.nombre) $('input[name="nombre_cliente"]').val(data.cliente.nombre);
+                            if (data.cliente.paterno) $('input[name="apellidoP"]').val(data.cliente.paterno);
+                            if (data.cliente.materno) $('input[name="apellidoM"]').val(data.cliente.materno);
+                        }
+                        if (Array.isArray(data.partidas) && data.partidas.length > 0) {
+                            productos = data.partidas;
+                            render();
+                        }
+                        $('#estadoCotizacion').text('Datos cargados desde la cotización #' + idCot + '. Revisa alertas de stock y fecha de entrega.');
+                    })
+                    .catch(function() {
+                        $('#estadoCotizacion').text('No se pudo cargar la cotización.');
+                    });
             });
 
             function agregarProducto() {
                 var nombre = $('#p_nombre').val().trim();
-                var tipo = $('#p_tipo').val();
-                var unidad = $('#p_unidad').val();
-                var color = $('#p_color').val();
+                var tipo = $('#p_tipo').val().trim();
+                var unidad = $('#p_unidad').val().trim();
+                var color = $('#p_color').val().trim();
                 var cantidad = parseInt($('#p_cantidad').val(), 10);
                 var precio = parseFloat(String($('#p_precio').val()).replace(',', '.'));
                 var error = '';
 
                 if (nombre === '') error = 'Escribe el nombre del producto.';
-                else if (!tipo) error = 'Selecciona el tipo de producto.';
-                else if (!unidad) error = 'Selecciona la unidad de medida.';
+                else if (!tipo) error = 'Escribe o selecciona el tipo de producto.';
+                else if (!unidad) error = 'Escribe o selecciona la unidad de medida.';
                 else if (isNaN(cantidad) || cantidad < 1) error = 'La cantidad debe ser al menos 1.';
                 else if (isNaN(precio) || precio < 0) error = 'Ingresa un precio válido (0.00).';
 
@@ -548,21 +671,22 @@
                 if (error) return;
 
                 productos.push({
-                    id_pro: idSeleccionado,
+                    id_pro: productoActivo ? productoActivo.id : null,
                     nombre: nombre,
                     material: tipo,
                     medida: unidad,
                     color: color,
                     cantidad: cantidad,
-                    precio: Math.round(precio * 100) / 100
+                    precio: Math.round(precio * 100) / 100,
+                    stock_actual: productoActivo ? (productoActivo.stock_actual || 0) : 0,
+                    stock_minimo: productoActivo ? (productoActivo.stock_minimo || 0) : 0,
+                    sobre_pedido: productoActivo ? (productoActivo.sobre_pedido || 0) : 0
                 });
 
-                // Limpia los campos para el siguiente producto
-                $('#p_nombre').val('');
-                $('#p_tipo, #p_unidad, #p_color').val('');
+                $('#p_nombre, #p_tipo, #p_unidad, #p_color, #p_precio').val('');
                 $('#p_cantidad').val(1);
-                $('#p_precio').val('');
-                idSeleccionado = null;
+                $('#infoStockActual').text('');
+                productoActivo = null;
                 $('#p_nombre').focus();
 
                 render();
@@ -570,7 +694,6 @@
 
             $('#btnAgregar').on('click', agregarProducto);
 
-            // Enter dentro de los campos del producto agrega el producto (no envía el formulario)
             $('#seccionProductos input').on('keydown', function(e) {
                 if (e.key === 'Enter') {
                     e.preventDefault();
@@ -578,7 +701,6 @@
                 }
             });
 
-            // No deja enviar el pedido sin productos
             $('#formPedido').on('submit', function(e) {
                 if (productos.length === 0) {
                     e.preventDefault();

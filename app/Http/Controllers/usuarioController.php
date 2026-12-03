@@ -266,6 +266,6 @@ class usuarioController extends Controller
             return redirect()->route('usuarios.descontinuados')->with('error', 'No se pudo reactivar: ' . $e->getMessage());
         }
 
-        return redirect()->route('usuarios.descontinuados')->with('ok', 'El usuario se reactivó con éxito');
+        return redirect()->route('usuarios.index')->with('ok', 'El usuario se reactivó con éxito');
     }
 }

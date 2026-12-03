@@ -216,7 +216,6 @@
                       {{-- Al registrar, el rol siempre es Asesor de ventas --}}
                       <input type="text" class="form-control" value="Asesor de ventas" disabled>
                       <input type="hidden" name="id_rol" value="2">
-                      <small class="form-text text-muted">Los usuarios nuevos se registran como asesores de ventas. El rol se puede cambiar al editar.</small>
                       @endif
                     </div>
                   </div>
@@ -227,7 +226,7 @@
                 <button type="submit" class="btn btn-success" id="btnGuardar">
                   <i class="fas fa-save"></i> {{ $usuario ? 'Guardar cambios' : 'Registrar usuario' }}
                 </button>
-                <a href="{{ route('usuarios.index') }}" class="btn btn-default">Cancelar</a>
+                <a href="{{ route('usuarios.index') }}"  class="btn btn-danger">Cancelar</a>
               </div>
             </div>
           </form>

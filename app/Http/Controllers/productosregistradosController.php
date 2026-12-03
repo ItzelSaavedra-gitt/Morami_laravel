@@ -1,295 +1,297 @@
 <?php
- 
+
 namespace App\Http\Controllers;
- 
+
+use App\Models\productosregistradosModel;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
-use App\Models\productosregistradosModel;
- 
+use Illuminate\Support\Facades\DB;
+
 class productosregistradosController extends Controller
 {
-    private $columnas = ['id_pro_pk', 'nombre_pro', 'color_pro', 'tipo_pro', 'formato_pro', 'CantidadPiezas_pro', 'unidadMedida', 'fechaCaducidad', 'precioUnitario_pro', 'estado_pro'];
- 
-    // Verifica que haya sesión iniciada; si no, manda al login
-    private function sinSesion(){
-        return !session()->has('usuario_id');
+    public function miInterfaz7(Request $request)
+    {
+        return $this->consultarListado($request, false);
     }
- 
- 
-    public function MiInterfaz7(){
-        if ($this->sinSesion()) {
-            return redirect('/login');
-        }
- 
-        try {
-            $resProducto = productosregistradosModel::select($this->columnas)
-                ->where('estado_pro', '1')
-                ->orderBy('id_pro_pk', 'desc')
-                ->get();
- 
-            $titulo="Grupo Morami";
-            $descontinuados = false;
-            return view("productosregistrados", compact('titulo', 'resProducto', 'descontinuados'));
-        }
-        catch(\Exception $e){
-            return response("Error al consultar la base de datos: ".$e->getMessage(), 500);
-        }
+
+    public function verdescontinuados(Request $request)
+    {
+        return $this->consultarListado($request, true);
     }
- 
- 
-    public function verdescontinuados(){
-        if ($this->sinSesion()) {
-            return redirect('/login');
-        }
- 
-        try {
-            $resProducto = productosregistradosModel::select($this->columnas)
-                ->where('estado_pro', '0')
-                ->orderBy('id_pro_pk', 'desc')
-                ->get();
- 
-            $titulo="Grupo Morami";
-            $descontinuados = true;
-            return view("productosregistrados", compact('titulo', 'resProducto', 'descontinuados'));
-        }
-        catch(\Exception $e){
-            return response("Error al consultar la base de datos: ".$e->getMessage(), 500);
-        }
+
+    public function buscarproducto(Request $request)
+    {
+        $estado = $request->get('estado');
+        $esDescontinuados = $estado === 'descontinuados';
+
+        return $this->consultarListado($request, $esDescontinuados);
     }
- 
- 
-    
-    public function generarpdf(){
-        if ($this->sinSesion()) {
-            return redirect('/login');
+
+    private function consultarListado(Request $request, bool $esDescontinuados)
+    {
+        $clasificaciones = productosregistradosModel::obtenerClasificacionesActivas();
+        $idClasificacion = $request->get('clasificacion');
+        $estadoFiltro    = $request->get('estado', $esDescontinuados ? 'descontinuados' : 'activos');
+        $buscar          = trim((string) ($request->get('buscar') ?? $request->get('q') ?? ''));
+        $descontinuados  = $esDescontinuados;
+
+        $query = productosregistradosModel::conClasificacion();
+
+        if (!empty($idClasificacion)) {
+            $query->where('productos.id_clasificacion_fk', $idClasificacion);
         }
- 
-        try {
-            $resProducto = productosregistradosModel::select($this->columnas)
-                ->where('estado_pro', '1')
-                ->orderBy('nombre_pro')
-                ->get();
- 
-            return view("productos_pdf", compact('resProducto'));
+
+        if ($estadoFiltro === 'activos') {
+            $query->where('productos.estado_pro', 1);
+        } elseif ($estadoFiltro === 'descontinuados') {
+            $query->where('productos.estado_pro', 0);
         }
-        catch(\Exception $e){
-            return response("Error al consultar la base de datos: ".$e->getMessage(), 500);
+
+        if ($buscar !== '') {
+            $query->where(function ($sub) use ($buscar) {
+                $sub->where('productos.nombre_pro', 'like', "%{$buscar}%")
+                    ->orWhere('productos.tipo_pro', 'like', "%{$buscar}%")
+                    ->orWhere('productos.color_pro', 'like', "%{$buscar}%")
+                    ->orWhere('productos.formato_pro', 'like', "%{$buscar}%")
+                    ->orWhere('clasificaciones.nombre_clasificacion', 'like', "%{$buscar}%");
+            });
         }
+
+        $resProducto = $query->orderByDesc('productos.id_pro_pk')->get();
+
+        $conteosPorClasificacion = productosregistradosModel::select(
+            'id_clasificacion_fk',
+            DB::raw('COUNT(*) as total')
+        )
+            ->groupBy('id_clasificacion_fk')
+            ->pluck('total', 'id_clasificacion_fk');
+
+        return view('productosregistrados', compact(
+            'resProducto',
+            'clasificaciones',
+            'idClasificacion',
+            'estadoFiltro',
+            'buscar',
+            'descontinuados',
+            'conteosPorClasificacion'
+        ));
     }
- 
- 
-    
-    public function buscarproducto(Request $request){
-        if ($this->sinSesion()) {
-            return redirect('/login');
+
+    public function guardarproducto(Request $request)
+    {
+        $data = $this->validarYPrepararDatos($request);
+
+        // Buscar producto existente con mismo nombre, tipo, clasificación y formato
+        $existente = productosregistradosModel::where('id_clasificacion_fk', $data['id_clasificacion_fk'])
+            ->whereRaw('LOWER(TRIM(nombre_pro)) = ?', [mb_strtolower(trim($data['nombre_pro']))])
+            ->whereRaw('LOWER(TRIM(tipo_pro)) = ?', [mb_strtolower(trim($data['tipo_pro']))])
+            ->whereRaw('LOWER(TRIM(formato_pro)) = ?', [mb_strtolower(trim($data['formato_pro']))])
+            ->first();
+
+        if ($existente) {
+            return back()
+                ->withInput()
+                ->with('producto_duplicado', [
+                    'id_pro_pk'   => $existente->id_pro_pk,
+                    'nombre_pro'  => $existente->nombre_pro,
+                    'stock_sumar' => (int) $data['stock_actual'],
+                ]);
         }
- 
-        $q = trim((string) $request->input('q'));
- 
-        try {
-            $consulta = productosregistradosModel::select($this->columnas)->where('estado_pro', '1');
- 
-            if ($q !== '') {
-                $consulta->where(function ($w) use ($q) {
-                    $w->where('nombre_pro', 'like', "%{$q}%")
-                      ->orWhere('color_pro', 'like', "%{$q}%")
-                      ->orWhere('tipo_pro', 'like', "%{$q}%")
-                      ->orWhere('unidadMedida', 'like', "%{$q}%");
-                });
-            }
- 
-            $resProducto = $consulta->orderBy('id_pro_pk', 'desc')->get();
-            $titulo="Grupo Morami";
-            $busqueda = $q;
-            $descontinuados = false;
-            return view("productosregistrados", compact('titulo', 'resProducto', 'busqueda', 'descontinuados'));
-        }
-        catch(\Exception $e){
-            return response("Error al consultar la base de datos: ".$e->getMessage(), 500);
-        }
+
+        $data['estado_pro'] = 1;
+        $data['es_sobre_pedido'] = $request->boolean('es_sobre_pedido');
+
+        productosregistradosModel::create($data);
+
+        return redirect()
+            ->route('productos.index')
+            ->with('ok', 'Producto registrado correctamente.');
     }
- 
- 
-    
-    public function vistacrearproducto(){
-        if ($this->sinSesion()) {
-            return redirect('/login');
+
+    public function buscarPorNombre(Request $request)
+    {
+        $nombre = trim((string) $request->query('nombre', ''));
+
+        if ($nombre === '') {
+            return response()->json(['existe' => false]);
         }
-        $producto = null;
-        return view("registro_productos", compact('producto'));
-    }
- 
- 
-    
-    public function guardarproducto(Request $request){
-        if ($this->sinSesion()) {
-            return redirect('/login');
+
+        $producto = productosregistradosModel::whereRaw('LOWER(TRIM(nombre_pro)) = ?', [mb_strtolower($nombre)])
+            ->first();
+
+        if (!$producto) {
+            return response()->json(['existe' => false]);
         }
- 
-        $request->validate([
-            'nombre'    => 'required|string|max:100',
-            'material'  => 'required|string|max:50',
-            'medida'    => 'required|in:Caja,Bulto,Pieza',
-            'colores'   => 'nullable|string|max:50',
-            'cantidad'  => 'required|integer|min:1|max:1000',
-            'formato'   => 'required|string|max:20',
-            'caducidad' => 'nullable|required_if:medida,Bulto|date_format:d/m/Y',
-            'precio'    => 'required|numeric|min:0',
+
+        return response()->json([
+            'existe'       => true,
+            'id_pro_pk'    => $producto->id_pro_pk,
+            'nombre_pro'   => $producto->nombre_pro,
+            'stock_actual' => $producto->stock_actual,
         ]);
- 
-        try {
-            $existe = productosregistradosModel::where('nombre_pro', $request->nombre)
-                ->where('color_pro', $request->colores ?: null)
-                ->where('tipo_pro', $request->material)
-                ->where('formato_pro', $request->formato)
-                ->exists();
- 
-            if ($existe) {
-                return back()->withInput()->with('error', 'Ese producto ya está registrado con el mismo tipo, color y formato');
-            }
- 
-            productosregistradosModel::insert([
-                'nombre_pro'         => $request->nombre,
-                'tipo_pro'           => $request->material,
-                'unidadMedida'       => $request->medida,
-                'color_pro'          => $request->colores ?: null,
-                'CantidadPiezas_pro' => $request->cantidad,
-                'formato_pro'        => $request->formato,
-                'fechaCaducidad'     => ($request->medida === 'Bulto' && $request->caducidad)
-                                            ? \DateTime::createFromFormat('d/m/Y', $request->caducidad)->format('Y-m-d')
-                                            : null,
-                'precioUnitario_pro' => $request->precio,
-                'estado_pro'         => '1',   // 1 = activo, 0 = descontinuado
+    }
+
+    public function sumarStockExistente(Request $request, $id)
+    {
+        $cantidad = (int) $request->input('cantidad', 0);
+
+        $idUsuario = session('usuario_id')
+            ?? DB::table('usuarios')->value('id_usu_pk');
+
+        DB::transaction(function () use ($id, $cantidad, $idUsuario) {
+            $producto = productosregistradosModel::findOrFail($id);
+
+            $producto->increment('stock_actual', $cantidad);
+
+            DB::table('movimientos_inventario')->insert([
+                'id_pro_pk'   => $producto->id_pro_pk,
+                'id_usu_pk'        => $idUsuario,
+                'tipo_mov'  => 'Entrada',
+                'cantidadProductos_mov'         => $cantidad,
+                'motivo_mov'           => 'Reposición de stock desde registro de producto',
+                'fecha_mov' => now(),
             ]);
-        }
-        catch (\Exception $e) {
-            return back()->withInput()->with('error', 'No se pudo guardar: ' . $e->getMessage());
-        }
- 
-        return redirect()->route('productos.index')->with('ok', 'El producto se registró con éxito');
+        });
+
+        return redirect()
+            ->route('productos.index')
+            ->with('ok', "Se sumaron {$cantidad} unidades al stock y se registró la entrada en inventario.");
     }
- 
- 
-   
-    public function vistaeditarproducto($id){
-        if ($this->sinSesion()) {
-            return redirect('/login');
-        }
- 
-        try {
-            $producto = productosregistradosModel::select($this->columnas)
-                ->where('id_pro_pk', $id)->first();
-        }
-        catch (\Exception $e) {
-            return response("Error al consultar la base de datos: ".$e->getMessage(), 500);
-        }
- 
-        if (!$producto) {
-            return redirect()->route('productos.index')->with('error', 'El producto no existe');
-        }
- 
-        return view("registro_productos", compact('producto'));
+
+
+    public function vistaeditarproducto($id)
+    {
+        $producto = productosregistradosModel::findOrFail($id);
+        $clasificaciones = productosregistradosModel::obtenerClasificacionesFormulario();
+        $tipos = $this->obtenerTiposDisponibles();
+
+        return view('registro_productos', compact('producto', 'clasificaciones', 'tipos'));
     }
- 
- 
-    
-    public function editarproducto($id){
-        if ($this->sinSesion()) {
-            return response()->json(['error' => 'No autorizado'], 401);
+
+    public function actualizarproducto(Request $request, $id)
+    {
+        $producto = productosregistradosModel::findOrFail($id);
+        $data = $this->validarYPrepararDatos($request);
+
+        if ($request->has('es_sobre_pedido')) {
+            $data['es_sobre_pedido'] = $request->boolean('es_sobre_pedido');
+        } else {
+            unset($data['es_sobre_pedido']);
         }
- 
-        $producto = productosregistradosModel::select($this->columnas)
-            ->where('id_pro_pk', $id)->first();
- 
-        if (!$producto) {
-            return response()->json(['error' => 'El producto no existe'], 404);
-        }
-        return response()->json($producto);
+
+        $producto->update($data);
+
+        return redirect()
+            ->route('productos.index')
+            ->with('ok', 'Producto actualizado correctamente.');
     }
- 
- 
-    
-    public function actualizarproducto(Request $request, $id){
-        if ($this->sinSesion()) {
-            return redirect('/login');
-        }
- 
-        $request->validate([
-            'nombre'    => 'required|string|max:100',
-            'material'  => 'required|string|max:50',
-            'medida'    => 'required|in:Caja,Bulto,Pieza',
-            'colores'   => 'nullable|string|max:50',
-            'cantidad'  => 'required|integer|min:1|max:1000',
-            'formato'   => 'required|string|max:20',
-            'caducidad' => 'nullable|required_if:medida,Bulto|date_format:d/m/Y',
-            'precio'    => 'required|numeric|min:0',
-        ]);
- 
-        try {
-            $repetido = productosregistradosModel::where('nombre_pro', $request->nombre)
-                ->where('color_pro', $request->colores ?: null)
-                ->where('tipo_pro', $request->material)
-                ->where('formato_pro', $request->formato)
-                ->where('id_pro_pk', '<>', $id)->exists();
- 
-            if ($repetido) {
-                return back()->withInput()->with('error', 'Ya existe otro producto con el mismo nombre, tipo, color y formato');
+
+    public function eliminarproducto($id)
+    {
+        $producto = productosregistradosModel::findOrFail($id);
+        $producto->update(['estado_pro' => 0]);
+
+        return redirect()
+            ->route('productos.index')
+            ->with('ok', 'Producto marcado como descontinuado.');
+    }
+
+    public function reactivarproducto($id)
+    {
+        $producto = productosregistradosModel::findOrFail($id);
+        $producto->update(['estado_pro' => 1]);
+
+        return redirect()
+            ->route('productos.index', $producto->id_pro_pk)
+            ->with('ok', 'Producto reactivado correctamente.');
+    }
+    private function validarYPrepararDatos(Request $request): array
+    {
+        $input = $request->all();
+
+        $mapeo = [
+            'nombre_pro'           => 'nombre',
+            'color_pro'            => 'colores',
+            'formato_pro'          => 'formato',
+            'rendimiento_caja_pro' => 'rendimiento',
+            'stock_actual'         => 'cantidad',
+            'unidadMedida'         => 'medida',
+            'fechaCaducidad'       => 'caducidad',
+        ];
+
+        foreach ($mapeo as $destino => $alias) {
+            if (!isset($input[$destino]) && isset($input[$alias])) {
+                $input[$destino] = $input[$alias];
             }
- 
-            $datos = [
-                'nombre_pro'         => $request->nombre,
-                'tipo_pro'           => $request->material,
-                'unidadMedida'       => $request->medida,
-                'color_pro'          => $request->colores ?: null,
-                'CantidadPiezas_pro' => $request->cantidad,
-                'formato_pro'        => $request->formato,
-                'fechaCaducidad'     => ($request->medida === 'Bulto' && $request->caducidad)
-                                            ? \DateTime::createFromFormat('d/m/Y', $request->caducidad)->format('Y-m-d')
-                                            : null,
-                'precioUnitario_pro' => $request->precio,
-            ];
- 
-            productosregistradosModel::where('id_pro_pk', $id)->update($datos);
         }
-        catch (\Exception $e) {
-            return back()->withInput()->with('error', 'No se pudo actualizar: ' . $e->getMessage());
+
+        if (!empty($input['fechaCaducidad']) && preg_match('/^\d{2}\/\d{2}\/\d{4}$/', $input['fechaCaducidad'])) {
+            $input['fechaCaducidad'] = Carbon::createFromFormat('d/m/Y', $input['fechaCaducidad'])->format('Y-m-d');
         }
- 
-        return redirect()->route('productos.index')->with('ok', 'El producto se actualizó con éxito');
+
+        $request->merge($input);
+
+        $validated = $request->validate([
+            'id_clasificacion_fk'   => ['required', 'integer', 'exists:clasificaciones,id_clasificacion_pk'],
+            'nombre_pro'           => ['required', 'string', 'max:50'],
+            'color_pro'            => ['nullable', 'string', 'max:30'],
+            'tipo_pro'             => ['required', 'string', 'max:80'],
+            'formato_pro'          => ['required', 'string', 'max:50'],
+            'rendimiento_caja_pro' => ['nullable', 'numeric', 'min:0'],
+            'stock_actual'         => ['required', 'integer', 'min:0'],
+            'stock_minimo'         => ['nullable', 'integer', 'min:0'],
+            'stock_maximo'         => ['nullable', 'integer', 'min:0', 'gte:stock_minimo'],
+            'unidadMedida'         => ['required', 'string', 'max:15'],
+            'fechaCaducidad'       => ['nullable', 'date'],
+            'precio_m2_pro'        => ['required', 'numeric', 'min:0'],
+            'es_sobre_pedido'      => ['nullable', 'boolean'],
+        ]);
+
+        $validated['color_pro'] = $this->normalizarColor($validated['color_pro'] ?? null);
+
+        return $validated;
     }
- 
- 
-    
-    public function eliminarproducto($id){
-        if ($this->sinSesion()) {
-            return redirect('/login');
+
+    private function normalizarColor(?string $color): ?string
+    {
+        if ($color === null) {
+            return null;
         }
- 
-        try {
-            productosregistradosModel::where('id_pro_pk', $id)->update(['estado_pro' => '0']);
+        $limpio = trim($color);
+        if ($limpio === '' || strcasecmp($limpio, 'No aplica') === 0) {
+            return null;
         }
-        catch (\Exception $e) {
-            return redirect()->route('productos.index')->with('error', 'No se pudo descontinuar: ' . $e->getMessage());
-        }
- 
-        return redirect()->route('productos.index')->with('ok', 'El producto se envió a descontinuados');
+        return $limpio;
     }
- 
- 
-   
-    public function reactivarproducto($id){
-        if ($this->sinSesion()) {
-            return redirect('/login');
-        }
- 
-        try {
-            productosregistradosModel::where('id_pro_pk', $id)->update(['estado_pro' => '1']);
-        }
-        catch (\Exception $e) {
-            return redirect()->route('productos.descontinuados')->with('error', 'No se pudo reactivar: ' . $e->getMessage());
-        }
- 
-        return redirect()->route('productos.descontinuados')->with('ok', 'El producto se reactivó con éxito');
+
+    private function obtenerTiposDisponibles()
+    {
+        $existentes = productosregistradosModel::whereNotNull('tipo_pro')
+            ->distinct()
+            ->pluck('tipo_pro')
+            ->toArray();
+
+        $base = [
+            'Porcelanato',
+            'Cerámica',
+            'Duela',
+            'Loseta',
+            'Fachaleta',
+            'Piedrin',
+            'Mosaico',
+            'Cenefa',
+            'Decorado',
+            'Escalón',
+            'Boquilla',
+            'Pegazulejo',
+        ];
+
+        return collect(array_merge($base, $existentes))
+            ->filter()
+            ->map(fn($t) => trim($t))
+            ->unique()
+            ->sort()
+            ->values();
     }
 }
- 

@@ -330,14 +330,14 @@
 
           {{-- Título de la página --}}
           <div class="gm-topbar">
-            <h1 class="gm-page-title"><i class="fas fa-archive"></i>Usuarios inactivos</h1>
+            <h1 class="gm-page-title"><i class="fas fa-user-slash"></i>Usuarios inactivos</h1>
           </div>
 
           <div class="card gm-card">
             <div class="card-header gm-card-header">
               <div class="gm-actions">
-                <a href="{{ route('usuarios.index') }}" class="btn btn-outline-secondary">
-                  <i class="fas fa-arrow-left"></i> Ver activos
+                <a href="{{ route('usuarios.index') }}" class="btn btn-success">
+                  <i class="fas fa-users"></i> Ver usuarios activos
                 </a>
               </div>
             </div>
@@ -386,7 +386,7 @@
                   @empty
                   <tr>
                     <td colspan="6" class="text-center text-muted gm-empty">
-                      <i class="fas fa-archive"></i>
+                      <i></i>
                       No hay usuarios inactivos.
                     </td>
                   </tr>

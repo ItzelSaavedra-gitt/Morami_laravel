@@ -26,15 +26,11 @@
         <!-- Navbar -->
         <nav class="main-header navbar navbar-expand navbar-white navbar-light">
             <ul class="navbar-nav">
-                <li class="nav-item">
-                    <a class="nav-link" data-widget="pushmenu" href="#" role="button"><i class="fas fa-bars"></i></a>
-                </li>
                 <li class="nav-item d-none d-sm-inline-block">
                     <a href="{{ url('/panel') }}" class="nav-link">Inicio</a>
                 </li>
             </ul>
         </nav>
-        <!-- /.navbar -->
 
         <style>
             .main-header.navbar {
@@ -67,7 +63,6 @@
                 margin-right: 0;
                 border-radius: 50%;
                 box-shadow: 0 2px 6px rgba(18, 24, 143, 0.15);
-                /*Sombra del logo*/
                 opacity: 2;
             }
 
@@ -76,6 +71,76 @@
                 font-weight: 700;
                 color: #0636a7;
                 letter-spacing: -0.01em;
+            }
+
+            .gm-page-title {
+                font-weight: 700;
+                color: #0f172a;
+                letter-spacing: -0.015em;
+            }
+
+            .gm-card {
+                border: 1px solid #e2e8f0;
+                border-radius: 12px;
+                box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+                overflow: hidden;
+            }
+
+            .gm-card .card-header {
+                background: #f8fafc;
+                border-bottom: 1px solid #e2e8f0;
+                padding: 0.9rem 1.25rem;
+            }
+
+            .gm-card .card-title {
+                font-weight: 700;
+                color: #1e293b;
+                font-size: 1rem;
+            }
+
+            .gm-card .card-body {
+                padding: 1.35rem;
+            }
+
+            .gm-step-badge {
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                width: 20px;
+                height: 20px;
+                border-radius: 50%;
+                background: #0636a7;
+                color: #fff;
+                font-size: 0.72rem;
+                font-weight: 700;
+                margin-right: 6px;
+            }
+
+            .gm-readonly-field {
+                background-color: #f8fafc !important;
+                color: #334155;
+                font-weight: 600;
+            }
+
+            .gm-preview-box {
+                background: #f0f7ff;
+                border: 1px solid #bfdbfe;
+                border-radius: 10px;
+                color: #1e3a8a;
+            }
+
+            .gm-total-box {
+                background: #f8fafc;
+                border: 1px solid #e2e8f0;
+                border-radius: 10px;
+                padding: 0.85rem 1.25rem;
+            }
+
+            .table thead th {
+                background-color: #f1f5f9;
+                color: #334155;
+                font-weight: 700;
+                border-bottom-width: 1px;
             }
         </style>
 
@@ -96,9 +161,17 @@
         <div class="content-wrapper">
             <section class="content-header">
                 <div class="container-fluid">
-                    <div class="row mb-2">
-                        <div class="col-sm-12">
-                            <h1>{{ !empty($cotizacion) ? 'Editar cotización' : 'Registro de nuevas cotizaciones' }}</h1>
+                    <div class="row mb-2 align-items-center">
+                        <div class="col-sm-8">
+                            <h1 class="gm-page-title">
+                                <i class="fas fa-file-invoice-dollar text-primary mr-2"></i>
+                                {{ !empty($cotizacion) ? 'Editar cotización #' . $cotizacion->id_cot_pk : 'Registro de nuevas cotizaciones' }}
+                            </h1>
+                        </div>
+                        <div class="col-sm-4 text-sm-right mt-2 mt-sm-0">
+                            <a href="{{ url('/cotizacion') }}" class="btn btn-outline-secondary btn-sm">
+                                <i class="fas fa-arrow-left mr-1"></i> Volver al listado
+                            </a>
                         </div>
                     </div>
                 </div>
@@ -108,8 +181,14 @@
                 <div class="container-fluid">
 
                     @if(session('error'))
-                    <div class="alert alert-danger">{{ session('error') }}</div>
+                    <div class="alert alert-danger alert-dismissible fade show" role="alert">
+                        <i class="fas fa-exclamation-triangle mr-1"></i> {{ session('error') }}
+                        <button type="button" class="close" data-dismiss="alert" aria-label="Cerrar">
+                            <span aria-hidden="true">×</span>
+                        </button>
+                    </div>
                     @endif
+
                     @if($errors->any())
                     <div class="alert alert-danger">
                         <ul class="mb-0">
@@ -127,38 +206,36 @@
                         @method('PUT')
                         @endif
 
-                        {{-- Aquí viaja la lista de productos (la arma el JavaScript de abajo) --}}
                         <input type="hidden" name="productos_json" id="productos_json"
                             value="{{ old('productos_json', json_encode($productos ?? [])) }}">
 
-                        {{-- Catálogo de productos registrados (solo lectura, no se envía) --}}
+                        <input type="hidden" id="clasificaciones_json" value="{{ json_encode($clasificaciones ?? []) }}">
                         <input type="hidden" id="catalogo_json" value="{{ json_encode($catalogo ?? []) }}">
 
-                        <div class="mb-3">
-                            <button type="submit" class="btn btn-success">{{ !empty($cotizacion) ? 'Actualizar' : 'Registrar' }}</button>
-                            <a href="{{ url('/cotizacion') }}" class="btn btn-danger">Cancelar</a>
-                        </div>
-
                         <!-- ===== Datos del cliente ===== -->
-                        <div class="card card-primary">
+                        <div class="card gm-card mb-4">
                             <div class="card-header">
-                                <h3 class="card-title">Datos del Cliente</h3>
+                                <h3 class="card-title"><i class="fas fa-user mr-2 text-primary"></i>Datos del Cliente</h3>
                             </div>
                             <div class="card-body">
                                 <div class="row">
-                                    <div class="col-md-6">
+                                    <div class="col-md-4">
                                         <div class="form-group">
                                             <label>Nombre del cliente</label>
                                             <input type="text" class="form-control" name="nombre" maxlength="100"
                                                 value="{{ old('nombre', $cliente['nombre'] ?? '') }}"
                                                 placeholder="Ingresa el nombre">
                                         </div>
+                                    </div>
+                                    <div class="col-md-4">
                                         <div class="form-group">
                                             <label>Apellido paterno</label>
                                             <input type="text" class="form-control" name="apellido_paterno" maxlength="100"
                                                 value="{{ old('apellido_paterno', $cliente['paterno'] ?? '') }}"
                                                 placeholder="Ingresa apellido paterno">
                                         </div>
+                                    </div>
+                                    <div class="col-md-4">
                                         <div class="form-group">
                                             <label>Apellido materno</label>
                                             <input type="text" class="form-control" name="apellido_materno" maxlength="100"
@@ -166,13 +243,16 @@
                                                 placeholder="Ingresa apellido materno">
                                         </div>
                                     </div>
+                                </div>
 
-                                    <div class="col-md-6">
-                                        <div class="form-group">
+                                <div class="row">
+                                    <div class="col-md-4">
+                                        <div class="form-group mb-md-0">
                                             <label>Fecha de solicitud</label>
                                             <div class="input-group date" id="fechaSolicitudPicker" data-target-input="nearest">
                                                 <input type="text" class="form-control datetimepicker-input"
                                                     data-target="#fechaSolicitudPicker" name="fecha" autocomplete="off"
+                                                    placeholder="dd/mm/aaaa"
                                                     value="{{ old('fecha', !empty($cotizacion->fecha_cot) ? date('d/m/Y', strtotime($cotizacion->fecha_cot)) : '') }}">
                                                 <div class="input-group-append" data-target="#fechaSolicitudPicker" data-toggle="datetimepicker">
                                                     <div class="input-group-text"><i class="fa fa-calendar"></i></div>
@@ -184,96 +264,127 @@
                             </div>
                         </div>
 
-                        <!-- ===== Productos ===== -->
-                        <div class="card card-warning" id="seccionProductos">
+                        <!-- ===== Productos en cascada ===== -->
+                        <div class="card gm-card mb-4" id="seccionProductos">
                             <div class="card-header">
-                                <h3 class="card-title">Agregar Productos a Cotización</h3>
+                                <h3 class="card-title"><i class="fas fa-boxes mr-2 text-warning"></i>Agregar Productos a Cotización</h3>
                             </div>
                             <div class="card-body">
                                 <div class="row">
-                                    <div class="col-md-6">
+                                    <div class="col-md-4">
                                         <div class="form-group">
-                                            <label>Nombre del producto</label>
-                                            <input type="text" class="form-control" id="p_nombre" maxlength="100"
-                                                list="listaProductos" autocomplete="off"
-                                                placeholder="Ingresa el nombre de algún producto">
-                                            <datalist id="listaProductos">
-                                                @foreach(($catalogo ?? []) as $pc)
-                                                <option value="{{ $pc['nombre'] }}">{{ trim($pc['color'] . ' ' . $pc['formato']) }}</option>
-                                                @endforeach
-                                            </datalist>
-                                        </div>
-                                        <div class="form-group">
-                                            <label>Tipo de producto</label>
-                                            <select class="form-control" id="p_tipo">
-                                                <option value="">Seleccione un tipo</option>
-                                                <option value="Loseta">Loseta</option>
-                                                <option value="Pegazulejo">Pegazulejo</option>
-                                                <option value="Decorado">Decorado</option>
-                                            </select>
-                                        </div>
-                                        <div class="form-group">
-                                            <label>Unidad de medida</label>
-                                            <select class="form-control" id="p_unidad">
-                                                <option value="">Seleccione una opción</option>
-                                                <option value="Caja">Caja</option>
-                                                <option value="Bulto">Bulto</option>
-                                                <option value="Pieza">Pieza</option>
+                                            <label><span class="gm-step-badge">1</span>Clasificación</label>
+                                            <select class="form-control" id="p_clasificacion">
+                                                <option value="">Seleccione una clasificación</option>
                                             </select>
                                         </div>
                                     </div>
 
-                                    <div class="col-md-6">
+                                    <div class="col-md-4">
                                         <div class="form-group">
-                                            <label>Color</label>
-                                            <select class="form-control" id="p_color">
-                                                <option value="">Seleccione una opción</option>
-                                                @foreach(['Negro', 'Blanco', 'Beige', 'Café', 'Gris', 'Azul', 'Verde', 'Terracota', 'Dorado'] as $col)
-                                                <option value="{{ $col }}">{{ $col }}</option>
-                                                @endforeach
+                                            <label><span class="gm-step-badge">2</span>Tipo de producto</label>
+                                            <select class="form-control" id="p_tipo" disabled>
+                                                <option value="">Seleccione un tipo</option>
                                             </select>
                                         </div>
+                                    </div>
+
+                                    <div class="col-md-4">
                                         <div class="form-group">
-                                            <label>Cantidad</label>
-                                            <input type="number" class="form-control" id="p_cantidad" min="1" max="1000" step="1" value="1">
-                                        </div>
-                                        <div class="form-group">
-                                            <label>Precio unitario</label>
-                                            <div class="input-group">
-                                                <div class="input-group-prepend">
-                                                    <span class="input-group-text">$</span>
-                                                </div>
-                                                <input type="text" class="form-control" id="p_precio" placeholder="0.00">
-                                            </div>
+                                            <label><span class="gm-step-badge">3</span>Producto</label>
+                                            <select class="form-control" id="p_producto" disabled>
+                                                <option value="">Seleccione un producto</option>
+                                            </select>
                                         </div>
                                     </div>
                                 </div>
 
-                                <button type="button" class="btn btn-warning" id="btnAgregar">
-                                    <i class="fas fa-plus"></i> Agregar producto
-                                </button>
-                                <span class="text-danger ml-2" id="errorProducto"></span>
+                                <div class="row">
+                                    <div class="col-md-3">
+                                        <div class="form-group">
+                                            <label>Color</label>
+                                            <input type="text" class="form-control gm-readonly-field" id="p_color" readonly placeholder="Automático">
+                                        </div>
+                                    </div>
+
+                                    <div class="col-md-3">
+                                        <div class="form-group">
+                                            <label>Unidad de medida</label>
+                                            <input type="text" class="form-control gm-readonly-field" id="p_unidad" readonly placeholder="Automático">
+                                        </div>
+                                    </div>
+
+                                    <div class="col-md-3">
+                                        <div class="form-group">
+                                            <label id="lblPrecio">Precio (m² / unidad)</label>
+                                            <div class="input-group">
+                                                <div class="input-group-prepend">
+                                                    <span class="input-group-text">$</span>
+                                                </div>
+                                                <input type="text" class="form-control gm-readonly-field" id="p_precio" readonly placeholder="0.00">
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div class="col-md-3">
+                                        <div class="form-group">
+                                            <label id="lblCantidadOMetros"><span class="gm-step-badge">4</span>Metros / Cantidad</label>
+                                            <input type="number" class="form-control" id="p_cantidad" min="0.01" step="any" value="1">
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <small class="form-text text-muted mb-3" id="ayudaRendimiento">
+                                    Elige clasificación, tipo y producto para calcular automáticamente cajas, metros reales y subtotal.
+                                </small>
+
+                                <div class="alert gm-preview-box py-2 px-3 mb-3 d-none" id="previewCalculo"></div>
+
+                                <div class="d-flex align-items-center flex-wrap">
+                                    <button type="button" class="btn btn-primary" id="btnAgregar">
+                                        <i class="fas fa-plus mr-1"></i> Agregar producto
+                                    </button>
+                                    <span class="text-danger font-weight-bold ml-3" id="errorProducto"></span>
+                                </div>
 
                                 <div class="table-responsive mt-4">
-                                    <table class="table table-bordered table-striped">
+                                    <table class="table table-bordered table-hover">
                                         <thead>
                                             <tr>
-                                                <th>No</th>
+                                                <th style="width: 50px;">No.</th>
                                                 <th>Producto</th>
                                                 <th>Tipo</th>
                                                 <th>Unidad</th>
-                                                <th>Cantidad</th>
-                                                <th>Precio</th>
-                                                <th>Subtotal</th>
-                                                <th class="text-center">Quitar</th>
+                                                <th>Cajas / Cant.</th>
+                                                <th>Metros reales</th>
+                                                <th class="text-right">Precio</th>
+                                                <th class="text-right">Subtotal</th>
+                                                <th class="text-center" style="width: 70px;">Quitar</th>
                                             </tr>
                                         </thead>
                                         <tbody id="tablaProductos"></tbody>
                                     </table>
                                 </div>
 
-                                <h4 class="text-right mt-3">Total Cotización: <b id="totalCotizacion">$0.00</b></h4>
+                                <div class="gm-total-box d-flex justify-content-between align-items-center mt-3">
+                                    <span class="text-muted">
+                                        <i class="fas fa-calculator mr-1"></i>
+                                        Redondeo aplicado si los centavos superan .50; entre .47 y .50 se conserva .50.
+                                    </span>
+                                    <h4 class="mb-0 font-weight-bold text-primary">
+                                        Total Cotización: <span id="totalCotizacion">$0.00</span>
+                                    </h4>
+                                </div>
                             </div>
+                        </div>
+
+                        <div class="mb-4">
+                            <button type="submit" class="btn btn-success btn-lg px-4">
+                                <i class="fas fa-save mr-1"></i> {{ !empty($cotizacion) ? 'Actualizar cotización' : 'Registrar cotización' }}
+                            </button>
+                            <a href="{{ url('/cotizacion') }}" class="btn btn-outline-danger btn-lg ml-2">
+                                Cancelar
+                            </a>
                         </div>
 
                     </form>
@@ -301,12 +412,10 @@
 
     <script>
         $(function() {
-            // Calendario de la fecha de solicitud (dd/mm/aaaa)
             $('#fechaSolicitudPicker').datetimepicker({
                 format: 'DD/MM/YYYY'
             });
 
-            // ---- Lista de productos de la cotización ----
             var productos = [];
             try {
                 productos = JSON.parse($('#productos_json').val() || '[]');
@@ -315,11 +424,54 @@
             }
             if (!Array.isArray(productos)) productos = [];
 
+            var clasificaciones = [];
+            try {
+                clasificaciones = JSON.parse($('#clasificaciones_json').val() || '[]');
+            } catch (e) {
+                clasificaciones = [];
+            }
+            if (!Array.isArray(clasificaciones)) clasificaciones = [];
+
+            var catalogo = [];
+            try {
+                catalogo = JSON.parse($('#catalogo_json').val() || '[]');
+            } catch (e) {
+                catalogo = [];
+            }
+            if (!Array.isArray(catalogo)) catalogo = [];
+
+            // Respaldo de tipos por nombre de clasificación en caso de que aún no haya productos de ese tipo
+            var tiposRespaldoPorNombre = {
+                'pisos y recubrimientos': ['Duela', 'Cerámica', 'Porcelanato brillo', 'Porcelanato mate'],
+                'fachadas': ['Fachaleta', 'Piedrín'],
+                'piezas decorativas': ['Cenefas', 'Decorados', 'Placas PVC', 'Listelos'],
+                'piezas especiales': ['Uniperfiles', 'Peldaños', 'Zoclos'],
+                'muebles y accesorios para baño': ['Muebles de mármol', 'Espejos', 'Tazas one piece', 'Ovalines', 'Juego taza y lavabo', 'Juegos de baño', 'Monomandos', 'Mezcladoras'],
+                'materiales de instalación': ['Boquillas', 'Juntas', 'Adhesivos']
+            };
+
+            var productoSeleccionado = null;
+
             function dinero(n) {
                 return '$' + Number(n).toLocaleString('en-US', {
                     minimumFractionDigits: 2,
                     maximumFractionDigits: 2
                 });
+            }
+
+            // < 0.47 baja al entero; >= 0.47 y <= 0.50 cobra .50; > 0.50 sube al siguiente entero
+            function aplicarReglaCentavos(monto) {
+                var redondeado = Math.round(Number(monto) * 100) / 100;
+                var entero = Math.floor(redondeado);
+                var centavos = Math.round((redondeado - entero) * 100) / 100;
+
+                if (centavos > 0.50) {
+                    return entero + 1;
+                }
+                if (centavos >= 0.47) {
+                    return entero + 0.50;
+                }
+                return entero;
             }
 
             function celda(texto, clase) {
@@ -329,6 +481,180 @@
                 return td;
             }
 
+            function poblarClasificaciones() {
+                var $sel = $('#p_clasificacion');
+                $sel.empty().append('<option value="">Seleccione una clasificación</option>');
+
+                clasificaciones.forEach(function(cl) {
+                    $sel.append($('<option>', {
+                        value: cl.id,
+                        text: cl.nombre,
+                        'data-nombre': String(cl.nombre || '').toLowerCase()
+                    }));
+                });
+            }
+
+            function limpiarDatosProducto() {
+                productoSeleccionado = null;
+                $('#p_color').val('');
+                $('#p_unidad').val('');
+                $('#p_precio').val('');
+                $('#lblCantidadOMetros').html('<span class="gm-step-badge">4</span>Metros / Cantidad');
+                $('#lblPrecio').text('Precio (m² / unidad)');
+                $('#ayudaRendimiento').text('Elige clasificación, tipo y producto para calcular automáticamente cajas, metros reales y subtotal.');
+                $('#previewCalculo').addClass('d-none').empty();
+            }
+
+            $(document).on('change', '#p_clasificacion', function() {
+                var valCla = $(this).val();
+                var idCla = Number(valCla);
+                var nombreCla = String($(this).find('option:selected').data('nombre') || '').toLowerCase();
+                var $tipo = $('#p_tipo');
+                var $prod = $('#p_producto');
+
+                $tipo.empty().append('<option value="">Seleccione un tipo</option>').prop('disabled', true);
+                $prod.empty().append('<option value="">Seleccione un producto</option>').prop('disabled', true);
+                limpiarDatosProducto();
+
+                if (!valCla) return;
+
+                var tiposSet = [];
+                catalogo.forEach(function(p) {
+                    if (Number(p.id_clasificacion) === idCla && p.tipo && tiposSet.indexOf(p.tipo) === -1) {
+                        tiposSet.push(p.tipo);
+                    }
+                });
+
+                if (tiposSet.length === 0 && tiposRespaldoPorNombre[nombreCla]) {
+                    tiposSet = tiposRespaldoPorNombre[nombreCla].slice();
+                }
+
+                tiposSet.forEach(function(t) {
+                    $tipo.append($('<option>', {
+                        value: t,
+                        text: t
+                    }));
+                });
+
+                $tipo.prop('disabled', false);
+            });
+
+            $(document).on('change', '#p_tipo', function() {
+                var idCla = Number($('#p_clasificacion').val());
+                var tipoElegido = String($(this).val() || '').trim().toLowerCase();
+                var $prod = $('#p_producto');
+
+                $prod.empty().append('<option value="">Seleccione un producto</option>').prop('disabled', true);
+                limpiarDatosProducto();
+
+                if (!idCla || !tipoElegido) return;
+
+                var filtrados = catalogo.filter(function(p) {
+                    return Number(p.id_clasificacion) === idCla &&
+                        String(p.tipo || '').trim().toLowerCase() === tipoElegido;
+                });
+
+                filtrados.forEach(function(p) {
+                    var extra = [];
+                    if (p.color) extra.push(p.color);
+                    if (p.formato) extra.push(p.formato);
+                    var etiqueta = p.nombre + (extra.length ? ' (' + extra.join(' - ') + ')' : '');
+
+                    $prod.append($('<option>', {
+                        value: p.id,
+                        text: etiqueta
+                    }));
+                });
+
+                if (filtrados.length === 0) {
+                    $prod.append($('<option>', {
+                        value: '',
+                        text: 'Sin productos activos de este tipo'
+                    }));
+                }
+
+                $prod.prop('disabled', filtrados.length === 0);
+            });
+
+            $(document).on('change', '#p_producto', function() {
+                var idPro = Number($(this).val());
+                if (!idPro) {
+                    limpiarDatosProducto();
+                    return;
+                }
+
+                var found = catalogo.find(function(p) {
+                    return Number(p.id) === idPro;
+                });
+
+                if (!found) {
+                    limpiarDatosProducto();
+                    return;
+                }
+
+                productoSeleccionado = found;
+                $('#p_color').val(found.color || '—');
+                $('#p_unidad').val(found.unidad || '—');
+                $('#p_precio').val(Number(found.precio || 0).toFixed(2));
+
+                if (Number(found.rendimiento) > 0) {
+                    $('#lblCantidadOMetros').html('<span class="gm-step-badge">4</span>Metros cuadrados (m²)');
+                    $('#lblPrecio').text('Precio por m²');
+                    $('#p_cantidad').attr('min', '0.01').attr('step', 'any');
+                    $('#ayudaRendimiento').html(
+                        '<i class="fas fa-cube text-primary mr-1"></i> Rendimiento por caja: <b>' + found.rendimiento + ' m²</b> · ' +
+                        'Existencia: <b>' + found.stock + ' cajas</b>'
+                    );
+                } else {
+                    $('#lblCantidadOMetros').html('<span class="gm-step-badge">4</span>Cantidad (piezas / bultos)');
+                    $('#lblPrecio').text('Precio unitario');
+                    $('#p_cantidad').attr('min', '1').attr('step', '1');
+                    $('#ayudaRendimiento').html(
+                        '<i class="fas fa-tag text-primary mr-1"></i> Venta directa por unidad · ' +
+                        'Existencia: <b>' + found.stock + '</b>'
+                    );
+                }
+
+                actualizarVistaPrevia();
+            });
+
+            function actualizarVistaPrevia() {
+                var box = $('#previewCalculo');
+                var valorIngresado = parseFloat($('#p_cantidad').val());
+
+                if (!productoSeleccionado || isNaN(valorIngresado) || valorIngresado <= 0) {
+                    box.addClass('d-none').empty();
+                    return;
+                }
+
+                var rendimiento = Number(productoSeleccionado.rendimiento || 0);
+                var precio = Number(productoSeleccionado.precio || 0);
+
+                if (rendimiento > 0) {
+                    var cajas = Math.ceil(valorIngresado / rendimiento);
+                    var metrosReales = Math.round(cajas * rendimiento * 10000) / 10000;
+                    var subtotal = aplicarReglaCentavos(metrosReales * precio);
+
+                    box.removeClass('d-none').html(
+                        '<i class="fas fa-calculator mr-1"></i> <strong>Cálculo:</strong> ' +
+                        valorIngresado + ' m² ÷ ' + rendimiento +
+                        ' m²/caja = <b>' + cajas + ' caja(s)</b> → <b>' + metrosReales + ' m² reales</b> ' +
+                        '× ' + dinero(precio) + ' = <b>' + dinero(subtotal) + '</b>'
+                    );
+                } else {
+                    var cant = Math.floor(valorIngresado);
+                    var subtotalPza = aplicarReglaCentavos(cant * precio);
+
+                    box.removeClass('d-none').html(
+                        '<i class="fas fa-calculator mr-1"></i> <strong>Cálculo:</strong> ' +
+                        cant + ' × ' + dinero(precio) +
+                        ' = <b>' + dinero(subtotalPza) + '</b>'
+                    );
+                }
+            }
+
+            $(document).on('input', '#p_cantidad', actualizarVistaPrevia);
+
             function render() {
                 var tbody = document.getElementById('tablaProductos');
                 tbody.innerHTML = '';
@@ -336,23 +662,31 @@
 
                 if (productos.length === 0) {
                     var vacio = document.createElement('tr');
-                    var td = celda('Aún no has agregado productos.', 'text-center text-muted py-3');
-                    td.colSpan = 8;
+                    var td = celda('Aún no has agregado productos a esta cotización.', 'text-center text-muted py-4');
+                    td.colSpan = 9;
                     vacio.appendChild(td);
                     tbody.appendChild(vacio);
                 }
 
                 productos.forEach(function(p, i) {
-                    var subtotal = Math.round(p.cantidad * p.precio * 100) / 100;
+                    var rendimiento = Number(p.rendimiento || 0);
+                    var cajasOCant = Number(p.cantidad || 1);
+                    var metrosReales = rendimiento > 0 ? Math.round(cajasOCant * rendimiento * 10000) / 10000 : null;
+                    var subtotal = rendimiento > 0
+                        ? aplicarReglaCentavos(metrosReales * Number(p.precio || 0))
+                        : aplicarReglaCentavos(cajasOCant * Number(p.precio || 0));
+
+                    p.subtotal = subtotal;
                     total += subtotal;
 
                     var tr = document.createElement('tr');
                     tr.appendChild(celda(i + 1));
 
                     var tdProd = celda(p.nombre);
+                    tdProd.className = 'font-weight-bold';
                     if (p.color) {
                         var small = document.createElement('small');
-                        small.className = 'text-muted';
+                        small.className = 'text-muted font-weight-normal';
                         small.textContent = ' (' + p.color + ')';
                         tdProd.appendChild(small);
                     }
@@ -360,15 +694,16 @@
 
                     tr.appendChild(celda(p.tipo));
                     tr.appendChild(celda(p.unidad));
-                    tr.appendChild(celda(p.cantidad));
-                    tr.appendChild(celda(dinero(p.precio)));
-                    tr.appendChild(celda(dinero(subtotal)));
+                    tr.appendChild(celda(rendimiento > 0 ? cajasOCant + ' caja(s)' : String(cajasOCant)));
+                    tr.appendChild(celda(rendimiento > 0 ? metrosReales + ' m²' : '—'));
+                    tr.appendChild(celda(dinero(p.precio), 'text-right'));
+                    tr.appendChild(celda(dinero(subtotal), 'text-right font-weight-bold'));
 
                     var tdQuitar = document.createElement('td');
                     tdQuitar.className = 'text-center';
                     var btn = document.createElement('button');
                     btn.type = 'button';
-                    btn.className = 'btn btn-sm btn-danger';
+                    btn.className = 'btn btn-sm btn-outline-danger';
                     btn.title = 'Quitar';
                     btn.innerHTML = '<i class="fas fa-trash"></i>';
                     btn.addEventListener('click', function() {
@@ -385,80 +720,70 @@
                 document.getElementById('productos_json').value = JSON.stringify(productos);
             }
 
-            // ---- Catálogo de productos registrados (autocompletar) ----
-            var catalogo = [];
-            try {
-                catalogo = JSON.parse($('#catalogo_json').val() || '[]');
-            } catch (e) {
-                catalogo = [];
-            }
-            if (!Array.isArray(catalogo)) catalogo = [];
-            var idSeleccionado = null;
-
-            // Si el usuario sigue escribiendo, ya no es el producto elegido de la lista
-            $('#p_nombre').on('input', function() {
-                idSeleccionado = null;
-            });
-
-            // Al elegir un producto del catálogo se llenan tipo, unidad, color y precio
-            $('#p_nombre').on('change', function() {
-                var n = $(this).val().trim().toLowerCase();
-                var coincide = catalogo.filter(function(c) {
-                    return String(c.nombre).toLowerCase() === n;
-                });
-
-                if (coincide.length === 1) {
-                    var c = coincide[0];
-                    idSeleccionado = c.id;
-                    $('#p_tipo').val(c.tipo || '');
-                    $('#p_unidad').val(c.unidad || '');
-                    $('#p_color').val(c.color || '');
-                    $('#p_precio').val(Number(c.precio || 0).toFixed(2));
-                }
-            });
-
             function agregarProducto() {
-                var nombre = $('#p_nombre').val().trim();
-                var tipo = $('#p_tipo').val();
-                var unidad = $('#p_unidad').val();
-                var color = $('#p_color').val();
-                var cantidad = parseInt($('#p_cantidad').val(), 10);
-                var precio = parseFloat(String($('#p_precio').val()).replace(',', '.'));
+                var valorIngresado = parseFloat($('#p_cantidad').val());
                 var error = '';
 
-                if (nombre === '') error = 'Escribe el nombre del producto.';
-                else if (!tipo) error = 'Selecciona el tipo de producto.';
-                else if (!unidad) error = 'Selecciona la unidad de medida.';
-                else if (isNaN(cantidad) || cantidad < 1) error = 'La cantidad debe ser al menos 1.';
-                else if (isNaN(precio) || precio < 0) error = 'Ingresa un precio válido (0.00).';
+                if (!productoSeleccionado) {
+                    error = 'Selecciona clasificación, tipo y producto.';
+                } else if (isNaN(valorIngresado) || valorIngresado <= 0) {
+                    error = 'Ingresa una cantidad o metros cuadrados válidos.';
+                }
 
                 $('#errorProducto').text(error);
                 if (error) return;
 
-                productos.push({
-                    id_pro: idSeleccionado,
-                    nombre: nombre,
-                    color: color,
-                    tipo: tipo,
-                    unidad: unidad,
-                    cantidad: cantidad,
-                    precio: Math.round(precio * 100) / 100
-                });
+                var rendimiento = Number(productoSeleccionado.rendimiento || 0);
+                var precio = Number(productoSeleccionado.precio || 0);
 
-                // Limpia los campos para el siguiente producto
-                $('#p_nombre').val('');
-                $('#p_tipo, #p_unidad, #p_color').val('');
+                if (rendimiento > 0) {
+                    var cajas = Math.ceil(valorIngresado / rendimiento);
+                    var metrosReales = Math.round(cajas * rendimiento * 10000) / 10000;
+                    var subtotal = aplicarReglaCentavos(metrosReales * precio);
+
+                    productos.push({
+                        id_pro: productoSeleccionado.id,
+                        id_clasificacion: productoSeleccionado.id_clasificacion,
+                        nombre: productoSeleccionado.nombre,
+                        color: productoSeleccionado.color,
+                        tipo: productoSeleccionado.tipo,
+                        unidad: productoSeleccionado.unidad,
+                        rendimiento: rendimiento,
+                        m2_solicitados: valorIngresado,
+                        metros_reales: metrosReales,
+                        cantidad: cajas,
+                        precio: precio,
+                        subtotal: subtotal
+                    });
+                } else {
+                    var cantPiezas = Math.floor(valorIngresado);
+                    var subtotalPiezas = aplicarReglaCentavos(cantPiezas * precio);
+
+                    productos.push({
+                        id_pro: productoSeleccionado.id,
+                        id_clasificacion: productoSeleccionado.id_clasificacion,
+                        nombre: productoSeleccionado.nombre,
+                        color: productoSeleccionado.color,
+                        tipo: productoSeleccionado.tipo,
+                        unidad: productoSeleccionado.unidad,
+                        rendimiento: 0,
+                        m2_solicitados: null,
+                        metros_reales: null,
+                        cantidad: cantPiezas,
+                        precio: precio,
+                        subtotal: subtotalPiezas
+                    });
+                }
+
+                $('#p_clasificacion').val('').trigger('change');
                 $('#p_cantidad').val(1);
-                $('#p_precio').val('');
-                idSeleccionado = null;
-                $('#p_nombre').focus();
+                $('#p_clasificacion').focus();
 
                 render();
             }
 
             $('#btnAgregar').on('click', agregarProducto);
 
-            // Enter dentro de los campos del producto agrega el producto (no envía el formulario)
             $('#seccionProductos input').on('keydown', function(e) {
                 if (e.key === 'Enter') {
                     e.preventDefault();
@@ -466,6 +791,7 @@
                 }
             });
 
+            poblarClasificaciones();
             render();
         });
     </script>
