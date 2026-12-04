@@ -220,6 +220,7 @@ class pedidoController extends Controller
         return $r;
     }
 
+    // Busca al cliente por nombre completo; si existe actualiza teléfono/dirección/municipio, y si no existe lo crea
     private function buscarOCrearCliente(Request $request)
     {
         if (!$this->existeTabla('clientes')) {
@@ -250,21 +251,26 @@ class pedidoController extends Controller
             }
         }
 
+        $extraCliente = [];
+        foreach (['direccion' => 'direccion', 'municipio' => 'municipio', 'telefono' => 'tel'] as $clave => $campo) {
+            $valor = trim((string) $request->input($campo));
+            if ($cols[$clave] && $valor !== '') {
+                $extraCliente[$cols[$clave]] = $valor;
+            }
+        }
+
         $id = $q->value('id_cli_pk');
         if ($id) {
+            if (!empty($extraCliente)) {
+                DB::connection('mysql')->table('clientes')->where('id_cli_pk', $id)->update($extraCliente);
+            }
             return $id;
         }
 
         $datos = [$cols['nombre'] => $nombre];
         if ($cols['paterno']) { $datos[$cols['paterno']] = $paterno; }
-        if ($cols['materno']) { $datos[$cols['materno']] = ($materno === '') ? null : $materno; }
-
-        foreach (['direccion' => 'direccion', 'municipio' => 'municipio', 'telefono' => 'tel'] as $clave => $campo) {
-            $valor = trim((string) $request->input($campo));
-            if ($cols[$clave] && $valor !== '') {
-                $datos[$cols[$clave]] = $valor;
-            }
-        }
+        if ($cols['materno']) { $datos[$cols['materno']] = ($materno === '') ? '' : $materno; }
+        $datos = array_merge($datos, $extraCliente);
 
         $datos = $this->completarObligatorias('clientes', $datos, ['id_cli_pk']);
 
@@ -308,7 +314,6 @@ class pedidoController extends Controller
         return $vacio;
     }
 
-    // Catálogo con campos reales de tu tabla productos
     private function catalogo()
     {
         try {
@@ -334,7 +339,7 @@ class pedidoController extends Controller
         }
     }
 
-    // Cotizaciones vigentes disponibles para jalar datos al pedido
+    // Lista cotizaciones marcando cuáles están vigentes y cuáles están caducadas/inactivas
     private function cotizacionesDisponibles()
     {
         if (!$this->existeTabla('cotizaciones')) {
@@ -343,21 +348,47 @@ class pedidoController extends Controller
 
         try {
             $hoy = date('Y-m-d');
-            return DB::connection('mysql')->table('cotizaciones')
-                ->select('id_cot_pk', 'cliente_cot', 'vendedor_cot', 'fecha_cot', 'fechaVencimiento_cot', 'total_cot')
-                ->where('estado_cot', 1)
-                ->where(function ($q) use ($hoy) {
-                    $q->whereNull('fechaVencimiento_cot')
-                      ->orWhere('fechaVencimiento_cot', '>=', $hoy);
-                })
-                ->orderBy('id_cot_pk', 'desc')
-                ->get();
+            $hayClientes = $this->existeTabla('clientes');
+            $hayUsuarios = $this->existeTabla('usuarios');
+
+            $q = DB::connection('mysql')->table('cotizaciones as cot')
+                ->select(
+                    'cot.id_cot_pk',
+                    'cot.fecha_cot',
+                    'cot.fechaVencimiento_cot',
+                    'cot.total_cot',
+                    'cot.estado_cot',
+                    'cot.id_cli_pk',
+                    'cot.id_usu_pk'
+                );
+
+            if ($hayClientes) {
+                $q->leftJoin('clientes as c', 'c.id_cli_pk', '=', 'cot.id_cli_pk');
+                $q->selectRaw("TRIM(CONCAT_WS(' ', c.nombre_cli, c.apellidoPaterno_cli, c.apellidoMaterno_cli)) as nombre_cliente_cot");
+            } else {
+                $q->selectRaw("CONCAT('Cliente #', cot.id_cli_pk) as nombre_cliente_cot");
+            }
+
+            if ($hayUsuarios) {
+                $q->leftJoin('usuarios as u', 'u.id_usu_pk', '=', 'cot.id_usu_pk');
+                $q->selectRaw("TRIM(CONCAT_WS(' ', u.nombre, u.apellidoPaterno, u.apellidoMaterno)) as vendedor_cot");
+            } else {
+                $q->selectRaw("'' as vendedor_cot");
+            }
+
+            return $q->orderBy('cot.id_cot_pk', 'desc')->get()->map(function ($cot) use ($hoy) {
+                $activa = (int) ($cot->estado_cot ?? 0) === 1;
+                $noVencida = empty($cot->fechaVencimiento_cot) || $cot->fechaVencimiento_cot >= $hoy;
+                $cot->es_vigente = ($activa && $noVencida);
+                return $cot;
+            });
         } catch (\Throwable $e) {
+            Log::warning('pedidoController@cotizacionesDisponibles: ' . $e->getMessage());
             return collect();
         }
     }
 
-    // Devuelve JSON de una cotización y sus partidas para autocompletar el pedido
+    // Devuelve JSON de una cotización vigente y sus partidas para autocompletar el pedido
     public function cotizacionOrigen($idCotizacion)
     {
         if ($this->sinSesion()) {
@@ -373,60 +404,71 @@ class pedidoController extends Controller
             return response()->json(['error' => 'Cotización no encontrada'], 404);
         }
 
-        $partidas = collect();
-        if ($this->existeTabla('detalle_cotizacion')) {
-            $colsDet = $this->columnasDe('detalle_cotizacion');
-            $colFk   = in_array('id_cot_fk', $colsDet, true) ? 'id_cot_fk' : (in_array('id_cot_pk', $colsDet, true) ? 'id_cot_pk' : null);
-            $colPro  = in_array('id_pro_fk', $colsDet, true) ? 'id_pro_fk' : (in_array('id_pro_pk', $colsDet, true) ? 'id_pro_pk' : null);
+        $hoy = date('Y-m-d');
+        $estaActiva = (int) ($cot->estado_cot ?? 0) === 1;
+        $noVencida  = empty($cot->fechaVencimiento_cot) || $cot->fechaVencimiento_cot >= $hoy;
 
-            if ($colFk) {
-                $rows = DB::connection('mysql')->table('detalle_cotizacion')->where($colFk, $idCotizacion)->get();
-                $idsPro = $colPro ? $rows->pluck($colPro)->filter()->unique()->all() : [];
-                $prods = $idsPro
-                    ? productosregistradosModel::whereIn('id_pro_pk', $idsPro)->get()->keyBy('id_pro_pk')
-                    : collect();
+        if (!$estaActiva || !$noVencida) {
+            return response()->json([
+                'error' => 'La cotización #' . $idCotizacion . ' está caducada o inactiva y no puede jalarse al pedido.'
+            ], 422);
+        }
 
-                $partidas = $rows->map(function ($r) use ($colPro, $prods) {
-                    $idPro = $colPro ? ($r->{$colPro} ?? null) : null;
-                    $p     = $idPro ? $prods->get($idPro) : null;
-
-                    $cajas = (int) ($r->cajas_dcot ?? $r->cantidad_dcot ?? $r->cantidad ?? 1);
-                    if ($cajas < 1) {
-                        $cajas = 1;
-                    }
-
-                    $precioUnit = (float) ($r->precioUnitario_dcot ?? $r->precio_dcot ?? $p->precio_m2_pro ?? 0);
-
-                    return [
-                        'id_pro'       => $idPro,
-                        'nombre'       => $r->nombreProducto_dcot ?? ($p->nombre_pro ?? 'Producto'),
-                        'material'     => $r->tipo_dcot ?? ($p->tipo_pro ?? ''),
-                        'medida'       => $r->unidadMedida_dcot ?? ($p->unidadMedida ?? 'Caja'),
-                        'color'        => $r->color_dcot ?? ($p->color_pro ?? ''),
-                        'cantidad'     => $cajas,
-                        'precio'       => $precioUnit,
-                        'stock_actual' => (int) ($p->stock_actual ?? 0),
-                        'stock_minimo' => (int) ($p->stock_minimo ?? 0),
-                        'sobre_pedido' => (int) ($p->es_sobre_pedido ?? 0),
-                    ];
-                })->values();
+        // Solo nombre y apellidos desde clientes (teléfono, dirección y municipio se llenan en el pedido)
+        $clienteDatos = ['nombre' => '', 'paterno' => '', 'materno' => ''];
+        if (!empty($cot->id_cli_pk) && $this->existeTabla('clientes')) {
+            $filaCli = DB::connection('mysql')->table('clientes')->where('id_cli_pk', $cot->id_cli_pk)->first();
+            if ($filaCli) {
+                $clienteDatos = [
+                    'nombre'  => (string) ($filaCli->nombre_cli ?? ''),
+                    'paterno' => (string) ($filaCli->apellidoPaterno_cli ?? ''),
+                    'materno' => (string) ($filaCli->apellidoMaterno_cli ?? ''),
+                ];
             }
         }
 
-        // Separar nombre completo si viene en cliente_cot
-        $partesNombre = preg_split('/\s+/', trim((string) ($cot->cliente_cot ?? '')));
-        $nombreCli    = $partesNombre[0] ?? '';
-        $paternoCli   = $partesNombre[1] ?? '';
-        $maternoCli   = count($partesNombre) > 2 ? implode(' ', array_slice($partesNombre, 2)) : '';
+        $partidas = collect();
+        if ($this->existeTabla('detalle_cotizacion')) {
+            $rows = DB::connection('mysql')->table('detalle_cotizacion')
+                ->where('id_cot_pk', $idCotizacion)
+                ->get();
+
+            $idsPro = $rows->pluck('id_pro_pk')->filter()->unique()->all();
+            $prods = $idsPro
+                ? productosregistradosModel::whereIn('id_pro_pk', $idsPro)->get()->keyBy('id_pro_pk')
+                : collect();
+
+            $partidas = $rows->map(function ($r) use ($prods) {
+                $p = $prods->get($r->id_pro_pk);
+
+                $cantidad = (int) ($r->cantidadProductos_dcot ?? 1);
+                if ($cantidad < 1) {
+                    $cantidad = 1;
+                }
+
+                $precioUnit = isset($r->precioUnitario_dcot)
+                    ? (float) $r->precioUnitario_dcot
+                    : (float) ($p->precio_m2_pro ?? 0);
+
+                return [
+                    'id_pro'       => $r->id_pro_pk,
+                    'nombre'       => (string) ($p->nombre_pro ?? 'Producto'),
+                    'material'     => (string) ($p->tipo_pro ?? ''),
+                    'medida'       => (string) ($p->unidadMedida ?? 'Caja'),
+                    'color'        => (string) ($p->color_pro ?? ''),
+                    'cantidad'     => $cantidad,
+                    'precio'       => $precioUnit,
+                    'stock_actual' => (int) ($p->stock_actual ?? 0),
+                    'stock_minimo' => (int) ($p->stock_minimo ?? 0),
+                    'sobre_pedido' => (int) ($p->es_sobre_pedido ?? 0),
+                ];
+            })->values();
+        }
 
         return response()->json([
             'cotizacion' => $cot,
-            'cliente' => [
-                'nombre'  => $nombreCli,
-                'paterno' => $paternoCli,
-                'materno' => $maternoCli,
-            ],
-            'partidas' => $partidas,
+            'cliente'    => $clienteDatos,
+            'partidas'   => $partidas,
         ]);
     }
 
@@ -519,7 +561,6 @@ class pedidoController extends Controller
         });
     }
 
-    // Construye resumen de alertas de stock sin impedir guardar el pedido
     private function evaluarAlertasStock(array $productos): array
     {
         $insuficientes = [];
@@ -561,9 +602,9 @@ class pedidoController extends Controller
             'nombre_cliente'       => 'required|string|max:' . $this->largoColumnaCliente('nombre', 100),
             'apellidoP'            => 'required|string|max:' . $this->largoColumnaCliente('paterno', 100),
             'apellidoM'            => 'nullable|string|max:' . $this->largoColumnaCliente('materno', 100),
-            'direccion'            => 'nullable|string|max:' . $this->largoColumnaCliente('direccion', 200),
-            'municipio'            => 'nullable|string|max:' . $this->largoColumnaCliente('municipio', 100),
-            'tel'                  => 'nullable|string|max:' . $this->largoColumnaCliente('telefono', 20),
+            'direccion'            => 'required|string|max:' . $this->largoColumnaCliente('direccion', 200),
+            'municipio'            => 'required|string|max:' . $this->largoColumnaCliente('municipio', 100),
+            'tel'                  => 'required|string|max:' . $this->largoColumnaCliente('telefono', 20),
             'fecha'                => 'required|date_format:d/m/Y,Y-m-d',
             'fecha_entrega'        => 'nullable|date_format:d/m/Y,Y-m-d',
             'productos'            => 'required|array|min:1',
@@ -586,6 +627,9 @@ class pedidoController extends Controller
         return [
             'nombre_cliente.required' => 'Ingresa el nombre del cliente',
             'apellidoP.required'      => 'Ingresa el apellido paterno',
+            'direccion.required'      => 'Ingresa la dirección del cliente',
+            'municipio.required'      => 'Ingresa el municipio del cliente',
+            'tel.required'            => 'Ingresa el teléfono del cliente',
             'nombre_cliente.max'      => 'El nombre no puede tener más de :max caracteres',
             'apellidoP.max'           => 'El apellido paterno no puede tener más de :max caracteres',
             'apellidoM.max'           => 'El apellido materno no puede tener más de :max caracteres',

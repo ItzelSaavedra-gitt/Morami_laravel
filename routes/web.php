@@ -68,17 +68,16 @@ Route::prefix('productos')->group(function () {
     Route::put('/{id}', [productosregistradosController::class, 'actualizarproducto'])->name('productos.update');
     Route::delete('/{id}', [productosregistradosController::class, 'eliminarproducto'])->name('productos.destroy');
 });
-
 //Rutas para la creacion del CRUD pedidos
 Route::prefix('pedidos')->group(function () {
     Route::get('/buscar', [pedidoController::class, 'buscarpedido'])->name('pedidos.search');
     Route::get('/crear', [pedidoController::class, 'vistacrearpedido'])->name('pedidos.vista');
     Route::post('/guardar', [pedidoController::class, 'guardarpedido'])->name('pedidos.store');
+    Route::get('/desde-cotizacion/{id}', [pedidoController::class, 'cotizacionOrigen'])->name('pedidos.desde_cotizacion');
     Route::get('/{id}/detalle', [pedidoController::class, 'editarpedido'])->name('pedidos.edit');
     Route::get('/{id}/editar', [pedidoController::class, 'vistaeditarpedido'])->name('pedidos.show');
     Route::put('/{id}', [pedidoController::class, 'actualizarpedido'])->name('pedidos.update');
     Route::delete('/{id}', [pedidoController::class, 'eliminarpedido'])->name('pedidos.destroy');
-    Route::get('/pedidos/desde-cotizacion/{id}', [pedidoController::class, 'cotizacionOrigen'])->name('pedidos.desde_cotizacion');
 });
 
 // Rutas para la creacion del CRUD cotizaciones

@@ -25,53 +25,54 @@
     @php
     $inicial = [];
     if (is_array(old('productos'))) {
-    foreach (old('productos') as $p) {
-    $inicial[] = [
-    'id_pro' => $p['id_pro'] ?? null,
-    'nombre' => $p['nombre'] ?? '',
-    'material' => $p['material'] ?? '',
-    'medida' => $p['medida'] ?? '',
-    'color' => $p['color'] ?? '',
-    'cantidad' => (int) ($p['cantidad'] ?? 1),
-    'precio' => (float) ($p['precio'] ?? 0),
-    'stock_actual' => (int) ($p['stock_actual'] ?? 0),
-    'stock_minimo' => (int) ($p['stock_minimo'] ?? 0),
-    'sobre_pedido' => (int) ($p['sobre_pedido'] ?? 0),
-    ];
-    }
+        foreach (old('productos') as $p) {
+            $inicial[] = [
+                'id_pro'       => $p['id_pro'] ?? null,
+                'nombre'       => $p['nombre'] ?? '',
+                'material'     => $p['material'] ?? '',
+                'medida'       => $p['medida'] ?? '',
+                'color'        => $p['color'] ?? '',
+                'cantidad'     => (int) ($p['cantidad'] ?? 1),
+                'precio'       => (float) ($p['precio'] ?? 0),
+                'stock_actual' => (int) ($p['stock_actual'] ?? 0),
+                'stock_minimo' => (int) ($p['stock_minimo'] ?? 0),
+                'sobre_pedido' => (int) ($p['sobre_pedido'] ?? 0),
+            ];
+        }
     } else {
-    foreach (($detalles ?? []) as $d) {
-    $inicial[] = [
-    'id_pro' => $d->id_pro,
-    'nombre' => $d->nombreProducto_det,
-    'material' => $d->tipo_det,
-    'medida' => $d->unidadMedida_det,
-    'color' => $d->color_det,
-    'cantidad' => (int) $d->cantidad_det,
-    'precio' => (float) $d->precioUnitario_det,
-    'stock_actual' => (int) ($d->stock_actual ?? 0),
-    'stock_minimo' => (int) ($d->stock_minimo ?? 0),
-    'sobre_pedido' => (int) ($d->sobre_pedido ?? 0),
-    ];
-    }
+        foreach (($detalles ?? []) as $d) {
+            $inicial[] = [
+                'id_pro'       => $d->id_pro,
+                'nombre'       => $d->nombreProducto_det,
+                'material'     => $d->tipo_det,
+                'medida'       => $d->unidadMedida_det,
+                'color'        => $d->color_det,
+                'cantidad'     => (int) $d->cantidad_det,
+                'precio'       => (float) $d->precioUnitario_det,
+                'stock_actual' => (int) ($d->stock_actual ?? 0),
+                'stock_minimo' => (int) ($d->stock_minimo ?? 0),
+                'sobre_pedido' => (int) ($d->sobre_pedido ?? 0),
+            ];
+        }
     }
 
     $catalogoJs = collect($catalogo ?? [])->map(function ($p) {
-    return [
-    'id' => $p->id_pro_pk,
-    'nombre' => $p->nombre_pro,
-    'color' => $p->color_pro ?? '',
-    'tipo' => $p->tipo_pro ?? '',
-    'unidad' => $p->unidadMedida ?? '',
-    'precio' => (float) ($p->precio_m2_pro ?? 0),
-    'stock_actual' => (int) ($p->stock_actual ?? 0),
-    'stock_minimo' => (int) ($p->stock_minimo ?? 0),
-    'sobre_pedido' => (int) ($p->es_sobre_pedido ?? 0),
-    ];
+        return [
+            'id'           => $p->id_pro_pk,
+            'nombre'       => $p->nombre_pro,
+            'color'        => $p->color_pro ?? '',
+            'tipo'         => $p->tipo_pro ?? '',
+            'unidad'       => $p->unidadMedida ?? '',
+            'precio'       => (float) ($p->precio_m2_pro ?? 0),
+            'stock_actual' => (int) ($p->stock_actual ?? 0),
+            'stock_minimo' => (int) ($p->stock_minimo ?? 0),
+            'sobre_pedido' => (int) ($p->es_sobre_pedido ?? 0),
+        ];
     })->values()->all();
 
+    $listaCotizaciones = collect($cotizaciones ?? []);
     $estatusActual = old('estatus', $pedido->estatus_ped ?? 'Pendiente');
-    $estatusLista = array_values(array_unique(array_merge(['Pendiente', 'Proceso', 'Completado'], [$estatusActual])));
+    $estatusLista  = array_values(array_unique(array_merge(['Pendiente', 'Proceso', 'Completado'], [$estatusActual])));
     @endphp
 
     <div class="wrapper">
@@ -83,9 +84,6 @@
                 </li>
                 <li class="nav-item d-none d-sm-inline-block">
                     <a href="{{ url('/panel') }}" class="nav-link">Inicio</a>
-                </li>
-                <li class="nav-item d-none d-sm-inline-block">
-                    <a href="{{ route('pedidos.index') }}" class="nav-link">Pedidos</a>
                 </li>
             </ul>
         </nav>
@@ -200,31 +198,39 @@
                             <a href="{{ route('pedidos.index') }}" class="btn btn-danger">Cancelar</a>
                         </div>
 
-                        {{-- Jalar información desde una cotización --}}
-                        @if(!empty($cotizaciones) && count($cotizaciones) > 0)
-                        <div class="card card-outline card-info mb-3">
+                        {{-- Jalar información desde una cotización (caducadas aparecen deshabilitadas) --}}
+                        <div class="card card-info mb-3" id="cardJalarCotizacion">
+                            <div class="card-header py-2">
+                                <h3 class="card-title"><i class="fas fa-file-invoice-dollar mr-1"></i> Jalar información desde una Cotización</h3>
+                            </div>
                             <div class="card-body py-2">
                                 <div class="row align-items-center">
-                                    <div class="col-md-5">
-                                        <label class="mb-1"><i class="fas fa-file-invoice-dollar text-info mr-1"></i> Jalar datos desde cotización vigente</label>
-                                        <select class="form-control form-control-sm" id="selectorCotizacion">
-                                            <option value="">-- Seleccionar cotización (opcional) --</option>
-                                            @foreach($cotizaciones as $cot)
-                                            <option value="{{ $cot->id_cot_pk }}">
-                                                Folio #{{ $cot->id_cot_pk }} — {{ $cot->cliente_cot }} (${{ number_format((float)$cot->total_cot, 2) }})
+                                    <div class="col-md-6">
+                                        <label class="mb-1">Selecciona una cotización vigente</label>
+                                        <select class="form-control" id="selectorCotizacion">
+                                            <option value="">-- Elegir cotización para cargar datos --</option>
+                                            @foreach($listaCotizaciones as $cot)
+                                            <option value="{{ $cot->id_cot_pk }}" {{ $cot->es_vigente ? '' : 'disabled' }}>
+                                                Cotización #{{ $cot->id_cot_pk }} — {{ $cot->nombre_cliente_cot ?? ('Cliente #' . $cot->id_cli_pk) }} (${{ number_format((float)$cot->total_cot, 2) }})
+                                                @unless($cot->es_vigente)
+                                                    — CADUCADA / NO DISPONIBLE
+                                                @endunless
                                             </option>
                                             @endforeach
                                         </select>
                                     </div>
-                                    <div class="col-md-7 mt-2 mt-md-0">
-                                        <small class="text-muted" id="estadoCotizacion">
-                                            Al elegir una cotización se cargarán cliente y cantidades de cajas/unidades directamente al pedido.
-                                        </small>
+                                    <div class="col-md-6 mt-2 mt-md-0">
+                                        <span class="text-muted small" id="estadoCotizacion">
+                                            @if($listaCotizaciones->where('es_vigente', true)->count() > 0)
+                                                Al elegir una cotización vigente se llenarán nombre, apellidos y productos; completa teléfono, dirección y municipio antes de guardar.
+                                            @else
+                                                No hay cotizaciones vigentes disponibles (las caducadas están deshabilitadas). Puedes capturar el pedido manualmente.
+                                            @endif
+                                        </span>
                                     </div>
                                 </div>
                             </div>
                         </div>
-                        @endif
 
                         <!-- ===== Datos del cliente ===== -->
                         <div class="card card-primary">
@@ -235,14 +241,14 @@
                                 <div class="row">
                                     <div class="col-md-6">
                                         <div class="form-group">
-                                            <label>Nombre del cliente</label>
-                                            <input type="text" class="form-control" name="nombre_cliente" maxlength="100"
+                                            <label>Nombre del cliente <span class="text-danger">*</span></label>
+                                            <input type="text" class="form-control" name="nombre_cliente" maxlength="100" required
                                                 value="{{ old('nombre_cliente', $cliente['nombre'] ?? '') }}"
                                                 placeholder="Ingresa el nombre">
                                         </div>
                                         <div class="form-group">
-                                            <label>Apellido paterno</label>
-                                            <input type="text" class="form-control" name="apellidoP" maxlength="100"
+                                            <label>Apellido paterno <span class="text-danger">*</span></label>
+                                            <input type="text" class="form-control" name="apellidoP" maxlength="100" required
                                                 value="{{ old('apellidoP', $cliente['paterno'] ?? '') }}"
                                                 placeholder="Ingresa apellido paterno">
                                         </div>
@@ -253,19 +259,19 @@
                                                 placeholder="Ingresa apellido materno">
                                         </div>
                                         <div class="form-group">
-                                            <label>Teléfono</label>
-                                            <input type="text" class="form-control" name="tel" maxlength="20"
+                                            <label>Teléfono <span class="text-danger">*</span></label>
+                                            <input type="text" class="form-control" name="tel" maxlength="10" required
                                                 value="{{ old('tel', $cliente['telefono'] ?? '') }}"
-                                                placeholder="Ingresa el teléfono">
+                                                placeholder="Ingresa el teléfono (10 dígitos)">
                                         </div>
                                     </div>
 
                                     <div class="col-md-6">
                                         <div class="form-group">
-                                            <label>Fecha de solicitud</label>
+                                            <label>Fecha de solicitud <span class="text-danger">*</span></label>
                                             <div class="input-group date" id="fechaSolicitudPicker" data-target-input="nearest">
                                                 <input type="text" class="form-control datetimepicker-input"
-                                                    data-target="#fechaSolicitudPicker" name="fecha" autocomplete="off"
+                                                    data-target="#fechaSolicitudPicker" name="fecha" autocomplete="off" required
                                                     value="{{ old('fecha', !empty($pedido->fecha_ped) ? date('d/m/Y', strtotime($pedido->fecha_ped)) : date('d/m/Y')) }}">
                                                 <div class="input-group-append" data-target="#fechaSolicitudPicker" data-toggle="datetimepicker">
                                                     <div class="input-group-text"><i class="fa fa-calendar"></i></div>
@@ -297,14 +303,14 @@
                                         @endif
 
                                         <div class="form-group">
-                                            <label>Dirección</label>
-                                            <input type="text" class="form-control" name="direccion" maxlength="200"
+                                            <label>Dirección <span class="text-danger">*</span></label>
+                                            <input type="text" class="form-control" name="direccion" maxlength="50" required
                                                 value="{{ old('direccion', $cliente['direccion'] ?? '') }}"
                                                 placeholder="Ingresa la dirección">
                                         </div>
                                         <div class="form-group">
-                                            <label>Municipio</label>
-                                            <input type="text" class="form-control" name="municipio" maxlength="100"
+                                            <label>Municipio <span class="text-danger">*</span></label>
+                                            <input type="text" class="form-control" name="municipio" maxlength="50" required
                                                 value="{{ old('municipio', $cliente['municipio'] ?? '') }}"
                                                 placeholder="Ingresa el municipio">
                                         </div>
@@ -408,27 +414,15 @@
 
     <script>
         $(function() {
-            $('#fechaSolicitudPicker').datetimepicker({
-                format: 'DD/MM/YYYY'
-            });
-            $('#fechaEntregaPicker').datetimepicker({
-                format: 'DD/MM/YYYY'
-            });
+            $('#fechaSolicitudPicker').datetimepicker({ format: 'DD/MM/YYYY' });
+            $('#fechaEntregaPicker').datetimepicker({ format: 'DD/MM/YYYY' });
 
             var productos = [];
-            try {
-                productos = JSON.parse($('#productos_inicial').val() || '[]');
-            } catch (e) {
-                productos = [];
-            }
+            try { productos = JSON.parse($('#productos_inicial').val() || '[]'); } catch (e) { productos = []; }
             if (!Array.isArray(productos)) productos = [];
 
             var catalogo = [];
-            try {
-                catalogo = JSON.parse($('#catalogo_json').val() || '[]');
-            } catch (e) {
-                catalogo = [];
-            }
+            try { catalogo = JSON.parse($('#catalogo_json').val() || '[]'); } catch (e) { catalogo = []; }
             if (!Array.isArray(catalogo)) catalogo = [];
 
             var productoActivo = null;
@@ -593,18 +587,14 @@
 
             $('#p_nombre').on('input', function() {
                 var n = $(this).val().trim().toLowerCase();
-                var match = catalogo.find(function(c) {
-                    return String(c.nombre).toLowerCase() === n;
-                });
+                var match = catalogo.find(function(c) { return String(c.nombre).toLowerCase() === n; });
                 productoActivo = match || null;
                 refrescarInfoStockInput();
             });
 
             $('#p_nombre').on('change', function() {
                 var n = $(this).val().trim().toLowerCase();
-                var coincide = catalogo.filter(function(c) {
-                    return String(c.nombre).toLowerCase() === n;
-                });
+                var coincide = catalogo.filter(function(c) { return String(c.nombre).toLowerCase() === n; });
                 if (coincide.length === 1) {
                     var c = coincide[0];
                     productoActivo = c;
@@ -622,34 +612,66 @@
                 var idCot = $(this).val();
                 if (!idCot) return;
 
-                $('#estadoCotizacion').text('Cargando cotización #' + idCot + '...');
-                fetch("{{ url('/pedidos/desde-cotizacion') }}/" + idCot, {
-                        headers: {
-                            'Accept': 'application/json'
+                var opcion = $(this).find('option:selected');
+                if (opcion.prop('disabled')) {
+                    $(this).val('');
+                    $('#estadoCotizacion').removeClass('text-muted').addClass('text-danger').text(
+                        'Esa cotización está caducada o inactiva y no se puede jalar.'
+                    );
+                    return;
+                }
+
+                var urlOrigen = "{{ route('pedidos.desde_cotizacion', '__ID__') }}".replace('__ID__', idCot);
+                $('#estadoCotizacion').removeClass('text-danger').addClass('text-muted').text('Cargando cotización #' + idCot + '...');
+
+                fetch(urlOrigen, {
+                    credentials: 'same-origin',
+                    headers: {
+                        'Accept': 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest'
+                    }
+                })
+                .then(function(r) {
+                    return r.text().then(function(texto) {
+                        try {
+                            return { ok: r.ok, status: r.status, json: JSON.parse(texto) };
+                        } catch (e) {
+                            return { ok: r.ok, status: r.status, json: null };
                         }
-                    })
-                    .then(function(r) {
-                        return r.json();
-                    })
-                    .then(function(data) {
-                        if (data.error) {
-                            $('#estadoCotizacion').text(data.error);
-                            return;
-                        }
-                        if (data.cliente) {
-                            if (data.cliente.nombre) $('input[name="nombre_cliente"]').val(data.cliente.nombre);
-                            if (data.cliente.paterno) $('input[name="apellidoP"]').val(data.cliente.paterno);
-                            if (data.cliente.materno) $('input[name="apellidoM"]').val(data.cliente.materno);
-                        }
-                        if (Array.isArray(data.partidas) && data.partidas.length > 0) {
-                            productos = data.partidas;
-                            render();
-                        }
-                        $('#estadoCotizacion').text('Datos cargados desde la cotización #' + idCot + '. Revisa alertas de stock y fecha de entrega.');
-                    })
-                    .catch(function() {
-                        $('#estadoCotizacion').text('No se pudo cargar la cotización.');
                     });
+                })
+                .then(function(res) {
+                    if (!res.ok || !res.json || res.json.error) {
+                        $('#selectorCotizacion').val('');
+                        $('#estadoCotizacion').removeClass('text-muted').addClass('text-danger').text(
+                            (res.json && res.json.error) ? res.json.error : 'No se pudo obtener la cotización.'
+                        );
+                        return;
+                    }
+
+                    var data = res.json;
+                    if (data.cliente) {
+                        $('input[name="nombre_cliente"]').val(data.cliente.nombre || '');
+                        $('input[name="apellidoP"]').val(data.cliente.paterno || '');
+                        $('input[name="apellidoM"]').val(data.cliente.materno || '');
+                    }
+
+                    if (Array.isArray(data.partidas) && data.partidas.length > 0) {
+                        productos = data.partidas;
+                        render();
+                        $('#estadoCotizacion').removeClass('text-danger').addClass('text-success').text(
+                            'Se cargaron nombre, apellidos y ' + data.partidas.length + ' producto(s) de la cotización #' + idCot +
+                            '. Completa teléfono, dirección y municipio antes de guardar.'
+                        );
+                    } else {
+                        $('#estadoCotizacion').removeClass('text-danger').addClass('text-muted').text(
+                            'Se cargaron nombre y apellidos, pero la cotización #' + idCot + ' no tiene partidas.'
+                        );
+                    }
+                })
+                .catch(function() {
+                    $('#estadoCotizacion').removeClass('text-muted').addClass('text-danger').text('No se pudo cargar la cotización.');
+                });
             });
 
             function agregarProducto() {
@@ -705,9 +727,7 @@
                 if (productos.length === 0) {
                     e.preventDefault();
                     $('#errorProducto').text('Agrega al menos un producto al pedido.');
-                    document.getElementById('seccionProductos').scrollIntoView({
-                        behavior: 'smooth'
-                    });
+                    document.getElementById('seccionProductos').scrollIntoView({ behavior: 'smooth' });
                 }
             });
 

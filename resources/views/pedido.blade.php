@@ -122,21 +122,10 @@
                 <div class="row">
                   <div class="col-sm-6">
                     <div class="form-group">
-                      <label>Filtrar por fecha de solicitud</label>
-                      <select class="form-control" name="fecha" onchange="document.getElementById('formFiltros').submit()">
-                        <option value="">Todo</option>
-                        @foreach($fechas as $f)
-                        <option value="{{ $f }}" {{ ($filtroFecha ?? '') == $f ? 'selected' : '' }}>{{ date('d/m/y', strtotime($f)) }}</option>
-                        @endforeach
-                      </select>
-                    </div>
-                  </div>
-                  <div class="col-sm-6">
-                    <div class="form-group">
                       <label>Filtrar por estatus</label>
                       <select class="form-control" name="estatus" onchange="document.getElementById('formFiltros').submit()">
                         <option value="">Todo</option>
-                        @foreach(['Pendiente', 'Proceso', 'Completado', 'Entregado'] as $est)
+                        @foreach(['Pendiente', 'Proceso', 'Completado'] as $est)
                         <option value="{{ $est }}" {{ ($filtroEstatus ?? '') == $est ? 'selected' : '' }}>{{ $est }}</option>
                         @endforeach
                       </select>
@@ -192,12 +181,6 @@
               </div>
 
             </div>
-          </div>
-
-          <div class="pb-4">
-            <a href="{{ url('/panel') }}" class="btn btn-default">
-              <i class="fas fa-home" style="color: #FFD700;"></i> Inicio
-            </a>
           </div>
 
         </div>

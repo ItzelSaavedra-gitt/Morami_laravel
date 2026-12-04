@@ -62,7 +62,7 @@
       .gm-brand-title {
         font-size: 1rem;
         font-weight: 700;
-        color: #0636a7;
+        color: #052b86;
         letter-spacing: -0.01em;
       }
 
