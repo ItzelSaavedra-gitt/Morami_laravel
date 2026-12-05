@@ -322,6 +322,18 @@
             $rolFiltro = request('rol', '2');
             if (!in_array($rolFiltro, ['1', '2', 'todos'], true)) { $rolFiltro = '2'; }
             $lista      = $rolFiltro === 'todos' ? $res2Usuario : $res2Usuario->where('id_rol', (int) $rolFiltro);
+            // Paginación (10 por página) hecha en la vista
+            if (!($lista instanceof \Illuminate\Contracts\Pagination\LengthAwarePaginator)) {
+                $porPagina    = 10;
+                $paginaActual = \Illuminate\Pagination\LengthAwarePaginator::resolveCurrentPage('page');
+                $lista = (new \Illuminate\Pagination\LengthAwarePaginator(
+                    $lista->values()->forPage($paginaActual, $porPagina)->values(),
+                    $lista->count(),
+                    $porPagina,
+                    $paginaActual,
+                    ['path' => request()->url(), 'pageName' => 'page']
+                ))->appends(request()->except('page'));
+            }
             $nAsesores  = $res2Usuario->where('id_rol', 2)->count();
             $nAdmins    = $res2Usuario->where('id_rol', 1)->count();
             $nTodos     = $res2Usuario->count();
@@ -441,8 +453,10 @@
             </div>
 
             <div class="card-footer gm-card-footer" id="contadorUsuarios">
-              {{ $lista->count() }} {{ $lista->count() == 1 ? 'usuario' : 'usuarios' }} en esta lista
+              {{ $lista->total() }} {{ $lista->total() == 1 ? 'usuario' : 'usuarios' }} en esta lista
             </div>
+
+            @include('partials.paginacion', ['paginador' => $lista, 'etiqueta' => 'usuarios'])
           </div>
 
         </div>
@@ -547,6 +561,7 @@
     })();
   </script>
 
+  @include('partials.scroll_horizontal')
 </body>
 
 </html>

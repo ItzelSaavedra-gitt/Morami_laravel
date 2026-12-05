@@ -342,6 +342,21 @@
               </div>
             </div>
 
+            @php
+              // Paginación (10 por página) hecha en la vista
+              if (!($res2Usuario instanceof \Illuminate\Contracts\Pagination\LengthAwarePaginator)) {
+                  $porPagina    = 10;
+                  $paginaActual = \Illuminate\Pagination\LengthAwarePaginator::resolveCurrentPage('page');
+                  $res2Usuario  = (new \Illuminate\Pagination\LengthAwarePaginator(
+                      collect($res2Usuario)->values()->forPage($paginaActual, $porPagina)->values(),
+                      collect($res2Usuario)->count(),
+                      $porPagina,
+                      $paginaActual,
+                      ['path' => request()->url(), 'pageName' => 'page']
+                  ))->appends(request()->except('page'));
+              }
+            @endphp
+
             <div class="card-body table-responsive p-0">
               <table class="table table-hover text-nowrap gm-table">
                 <thead>
@@ -396,8 +411,10 @@
             </div>
 
             <div class="card-footer gm-card-footer">
-              {{ $res2Usuario->count() }} {{ $res2Usuario->count() == 1 ? 'usuario' : 'usuarios' }} en esta lista
+              {{ $res2Usuario->total() }} {{ $res2Usuario->total() == 1 ? 'usuario' : 'usuarios' }} en esta lista
             </div>
+
+            @include('partials.paginacion', ['paginador' => $res2Usuario, 'etiqueta' => 'usuarios'])
           </div>
 
         </div>
@@ -457,6 +474,7 @@
     });
   </script>
 
+  @include('partials.scroll_horizontal')
 </body>
 
 </html>

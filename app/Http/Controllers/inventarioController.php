@@ -36,7 +36,6 @@ class inventarioController
                     'nombre_pro',
                     'tipo_pro',
                     'color_pro',
-                    'CantidadPiezas_pro',
                     'stock_actual',
                     'stock_minimo',
                     'stock_maximo',

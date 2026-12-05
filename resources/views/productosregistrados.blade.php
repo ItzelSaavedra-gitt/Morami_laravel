@@ -489,7 +489,7 @@
 
           @php
           $listaClasificaciones = isset($clasificaciones) ? collect($clasificaciones) : collect();
-          $totalGeneral = $resProducto->count();
+          $totalGeneral = method_exists($resProducto, 'total') ? $resProducto->total() : $resProducto->count();
           $conteosClasif = [];
           foreach ($listaClasificaciones as $clasif) {
           $idClas = (string) $clasif->id_clasificacion_pk;
@@ -637,6 +637,8 @@
             <div class="card-footer gm-card-footer">
               <span id="contadorPie">{{ $totalGeneral }}</span> {{ $totalGeneral == 1 ? 'producto' : 'productos' }} en esta lista
             </div>
+
+            @include('partials.paginacion', ['paginador' => $resProducto, 'etiqueta' => 'productos'])
           </div>
 
         </div>
@@ -773,6 +775,7 @@
     });
   </script>
 
+  @include('partials.scroll_horizontal')
 </body>
 
 </html>
