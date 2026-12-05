@@ -191,7 +191,7 @@
                       <th>Vencimiento</th>
                       <th>Estado</th>
                       <th class="text-right">Total</th>
-                      <th class="text-center" style="width: 190px;">Acciones</th>
+                      <th class="text-center" style="width: 270px;">Acciones</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -212,6 +212,13 @@
                         <a href="{{ route('cotizaciones.show', $fila->id_cot_pk) }}" class="btn btn-xs btn-warning" title="Editar cotización">
                           <i class="fas fa-edit"></i> Editar
                         </a>
+
+                        {{-- NUEVO: botón PDF --}}
+                        <a href="{{ route('cotizaciones.pdf', $fila->id_cot_pk) }}" target="_blank"
+                          class="btn btn-xs btn-danger" title="Imprimir PDF">
+                          <i class="fas fa-file-pdf"></i> PDF
+                        </a>
+                        {{-- FIN NUEVO --}}
 
                         <form action="{{ route('cotizaciones.desactivar', $fila->id_cot_pk) }}" method="POST" class="d-inline"
                           onsubmit="return confirm('¿Deseas desactivar la cotización #{{ $fila->id_cot_pk }}? Pasará a caducadas por 90 días.');">

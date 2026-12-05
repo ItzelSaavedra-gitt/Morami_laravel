@@ -38,6 +38,8 @@ Route::get('/registro_pedidos', [registro_pedidosController::class, 'MiInterfaz9
 
 Route::get('/registro_usu', [registro_usuController::class, 'MiInterfaz11']);
 
+ Route::get('/{id}/pdf', [cotizacionController::class, 'pdf'])->name('cotizaciones.pdf');
+
 //Rutas para la creacion del CRUD usuarios
 Route::prefix('usuarios')->group(function () {
     Route::get('/crear', [registro_usuController::class, 'MiInterfaz11'])->name('usuarios.vista');

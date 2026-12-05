@@ -196,4 +196,39 @@ class cotizacionController
 
         return view("cotizaciones_caducadas", compact('titulo', 'resCaducadas', 'busqueda', 'diasRetencion'));
     }
-}
+
+    // ===================== NUEVO: inicio del método PDF =====================
+    // Muestra la cotización con su desglose lista para imprimir o guardar como PDF
+    // (no requiere instalar ninguna librería)
+    public function pdf($id)
+    {
+        if (!session()->has('usuario_id')) {
+            return redirect('/login');
+        }
+
+        try {
+            $hayClientes      = Schema::connection('mysql')->hasTable('clientes');
+            $colsCot          = Schema::connection('mysql')->getColumnListing('cotizaciones');
+            $tieneEstado      = in_array('estado_cot', $colsCot);
+            $tieneFechaDesact = in_array('fechaDesactivacion_cot', $colsCot);
+
+            // Reutiliza la consulta base (ya trae cliente_cot y vendedor_cot)
+            [$consulta] = $this->construirConsultaBase(new Request(), $hayClientes, $tieneEstado, $tieneFechaDesact);
+            $cotizacion = $consulta->where('c.id_cot_pk', $id)->first();
+
+            if (!$cotizacion) {
+                return redirect('/cotizacion')->with('error', 'La cotización #' . $id . ' no existe.');
+            }
+
+            // Desglose (partidas) desde el modelo
+            $detalle = \App\Models\cotizacionModel::detalle($id);
+            $diagnostico = $detalle->isEmpty() ? \App\Models\cotizacionModel::diagnostico() : [];
+        } catch (\Throwable $e) {
+            return response("Error al generar la cotización: " . $e->getMessage(), 500);
+        }
+
+        return view('cotizacion_pdf', compact('cotizacion', 'detalle', 'diagnostico'));
+    }
+    
+
+} 
